@@ -267,6 +267,22 @@ public class BatchTrackEditTests
         Assert.AreEqual(BatchOutcome.NoMatchingTrack, result.Outcome);
     }
 
+    [TestMethod]
+    public void Remove_DropsTheTrackAndNeverTheLastAudio()
+    {
+        var file = MakeFileWithContainer("Matroska", Video(0), Audio(1, "Japanese"), Audio(2, "English"));
+
+        var one = Apply(file, [AudioSlot(1, e => e.Remove = true)]);
+        var both = Apply(file, [AudioSlot(0, e => e.Remove = true), AudioSlot(1, e => e.Remove = true)]);
+
+        Assert.AreEqual(BatchOutcome.Changed, one.Outcome);
+        CollectionAssert.AreEqual(new[] { 0, 1 }, one.Plan!.Tracks.Select(t => t.Index).ToArray());
+        Assert.AreEqual(ConversionPlanner.ConversionStrategy.Remux,
+            ConversionPlanner.Plan(file.Snapshot, one.Plan).Strategy);
+        Assert.AreEqual(BatchOutcome.NoAudioLeft, both.Outcome);
+        Assert.IsNull(both.Plan);
+    }
+
     private static BatchSlotEdit AudioSlot(int ordinal, Action<BatchSlotEdit> configure)
     {
         var edit = new BatchSlotEdit { Slot = new TrackSlot(MediaTrackType.Audio, ordinal) };

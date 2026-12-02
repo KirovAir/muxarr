@@ -32,7 +32,7 @@
     {
         <p class="mb-3 text-body-secondary">
             Rows are track positions, so <strong>1</strong> under Audio is the first audio track of every one of
-            these @_files.Count files. Only the fields you change are written.
+            these @_files.Count files. Only the fields you change are written, and a removed track is gone from every file its row matches.
         </p>
 
         <div class="row g-4">
@@ -53,6 +53,7 @@
                                 <th>Set Language</th>
                                 <th>Track Name</th>
                                 <th>Flags</th>
+                                <th style="width: 40px;"></th>
                             </tr>
                             </thead>
                             <tbody>
@@ -67,13 +68,13 @@
                                 {
                                     lastType = slot.Slot.Type;
                                     <tr>
-                                        <td colspan="7" class="fw-semibold text-body-secondary small py-1">
+                                        <td colspan="8" class="fw-semibold text-body-secondary small py-1">
                                             <i class="bi @TrackTypeDisplay.Icon(slot.Slot.Type) me-1"></i>@TrackTypeDisplay.Label(slot.Slot.Type)
                                         </td>
                                     </tr>
                                 }
 
-                                <tr>
+                                <tr class="@(edit.Remove ? "table-danger" : null)">
                                     <td class="mux-cell-inline">
                                         @(slot.Slot.Ordinal + 1)
                                         @if (slot.FileCount < _files.Count)
@@ -192,6 +193,18 @@
                                             </div>
                                         }
                                     </td>
+                                    <td>
+                                        @if (!isVideo)
+                                        {
+                                            <ToolTip Tip="Remove this track from every file this row matches">
+                                                <button type="button"
+                                                        class="btn btn-sm @(edit.Remove ? "btn-danger" : "btn-outline-secondary")"
+                                                        @onclick="() => Set(edit, e => e.Remove = !e.Remove)">
+                                                    <i class="bi bi-trash"></i>
+                                                </button>
+                                            </ToolTip>
+                                        }
+                                    </td>
                                 </tr>
                             }
                             </tbody>
@@ -299,7 +312,7 @@
     private List<BatchSlotSummary> _slots = [];
     private readonly Dictionary<TrackSlot, BatchSlotEdit> _edits = new();
     private List<IsoLanguage> _languages = [];
-    private BatchPreview _preview = new([], 0, 0, 0, []);
+    private BatchPreview _preview = new([], 0, 0, 0, 0, []);
     private List<BatchApplyResult> _results = [];
     private int _selectedId;
     private bool _hasEdits;
@@ -327,6 +340,11 @@
             if (_preview.NoMatchingTrack > 0)
             {
                 parts.Add($"{_preview.NoMatchingTrack} have no track in this position");
+            }
+
+            if (_preview.NoAudioLeft > 0)
+            {
+                parts.Add($"{_preview.NoAudioLeft} skipped to keep their audio");
             }
 
             return string.Join(", ", parts) + ".";
@@ -438,6 +456,7 @@
         {
             BatchOutcome.Changed => "bi-pencil-square text-info",
             BatchOutcome.Unchanged => "bi-dash-circle text-muted",
+            BatchOutcome.NoAudioLeft => "bi-exclamation-triangle text-warning",
             _ => "bi-slash-circle text-muted"
         };
     }
@@ -450,6 +469,7 @@
             // A refused edit leaves no delta, which is not the same as matching.
             BatchOutcome.Unchanged when result.Skipped.Count > 0 => "Nothing here could be applied",
             BatchOutcome.Unchanged => "Already matches these edits",
+            BatchOutcome.NoAudioLeft => "Skipped, this would remove all of its audio",
             _ => "No track in the edited position"
         };
     }

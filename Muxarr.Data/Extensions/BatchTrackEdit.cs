@@ -39,8 +39,11 @@ public static class BatchTrackEdit
         public bool? IsCommentary { get; set; }
         public bool? IsDub { get; set; }
 
+        // Drops the track from the file. Never video.
+        public bool Remove { get; set; }
+
         public bool HasAnyEdit =>
-            LanguageName != null || Name != null || ClearName ||
+            Remove || LanguageName != null || Name != null || ClearName ||
             IsDefault != null || IsForced != null || IsHearingImpaired != null ||
             IsCommentary != null || IsDub != null;
     }
@@ -49,7 +52,8 @@ public static class BatchTrackEdit
     {
         Changed,
         Unchanged,
-        NoMatchingTrack
+        NoMatchingTrack,
+        NoAudioLeft
     }
 
     public sealed record BatchApplyResult(
@@ -63,6 +67,7 @@ public static class BatchTrackEdit
         int Changed,
         int Unchanged,
         int NoMatchingTrack,
+        int NoAudioLeft,
         List<string> Skipped);
 
     public static List<BatchSlotSummary> Aggregate(IEnumerable<MediaFile> files)
@@ -97,6 +102,7 @@ public static class BatchTrackEdit
             results.Count(r => r.Outcome == BatchOutcome.Changed),
             results.Count(r => r.Outcome == BatchOutcome.Unchanged),
             results.Count(r => r.Outcome == BatchOutcome.NoMatchingTrack),
+            results.Count(r => r.Outcome == BatchOutcome.NoAudioLeft),
             results.SelectMany(r => r.Skipped).Distinct().ToList());
     }
 
@@ -137,6 +143,12 @@ public static class BatchTrackEdit
             }
 
             matchedAnySlot = true;
+            if (edit.Remove && source.Type != MediaTrackType.Video)
+            {
+                plan.Tracks.Remove(planByIndex[source.Index]);
+                continue;
+            }
+
             ApplyToTrack(edit, source, planByIndex[source.Index], family, skipped);
         }
 
@@ -145,10 +157,16 @@ public static class BatchTrackEdit
             return new BatchApplyResult(file, null, BatchOutcome.NoMatchingTrack, skipped);
         }
 
+        // A file that would lose all its audio is left alone, the same rule the custom conversion has.
+        if (tracks.Any(t => t.Type == MediaTrackType.Audio) && plan.Tracks.All(t => t.Type != MediaTrackType.Audio))
+        {
+            return new BatchApplyResult(file, null, BatchOutcome.NoAudioLeft, skipped);
+        }
+
         TargetResolver.ResolveForContainer(plan, snapshot);
 
         var delta = ConversionPlanExtensions.Delta(snapshot, plan);
-        var changed = ConversionPlanExtensions.HasChanges(delta);
+        var changed = plan.Tracks.Count != tracks.Count || ConversionPlanExtensions.HasChanges(delta);
 
         return new BatchApplyResult(file, plan,
             changed ? BatchOutcome.Changed : BatchOutcome.Unchanged, skipped);
