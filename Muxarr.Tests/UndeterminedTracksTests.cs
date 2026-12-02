@@ -8,11 +8,8 @@ using static Muxarr.Tests.TestData;
 namespace Muxarr.Tests;
 
 /// <summary>
-/// Tracks with no language ("und"). A film with its own AC-3 and DTS both
-/// tagged und: the und rule only covered a file's single track, so neither counted as
-/// English and the keep-one fallback dropped the DTS. Unlabeled tracks are now taken as
-/// the original language whenever no track is tagged with it, and the fallback keeps an
-/// unlabeled main track's equally good unlabeled peers.
+/// Tracks with no language ("und") beside others. A film's own audio is often the unlabeled one,
+/// so it is kept when nothing else is the film in its original language. It is never relabeled.
 /// </summary>
 [TestClass]
 public class UndeterminedTracksTests
@@ -50,7 +47,7 @@ public class UndeterminedTracksTests
     }
 
     [TestMethod]
-    public void TwoUnlabeled_WholeFile_KeepsBothAudioTracksAndTagsThemEnglish()
+    public void TwoUnlabeled_WholeFile_KeepsBothAudioTracksAsTheyAre()
     {
         var file = MakeFile("English",
             Video(0),
@@ -62,8 +59,8 @@ public class UndeterminedTracksTests
         var plan = file.BuildTargetFromProfile(profile);
 
         CollectionAssert.AreEqual(new[] { 0, 1, 2 }, Indexes(plan.Tracks));
-        Assert.IsTrue(plan.Tracks.Where(t => t.Type == MediaTrackType.Audio).All(t => t.LanguageCode == "eng"),
-            "both unlabeled tracks are the original language, so they are written as English");
+        Assert.IsTrue(plan.Tracks.Where(t => t.Type == MediaTrackType.Audio).All(t => t.LanguageCode is null or "und"),
+            "which of the two is the film is a guess, so neither is written as English");
     }
 
     [TestMethod]
@@ -79,17 +76,6 @@ public class UndeterminedTracksTests
         var result = tracks.GetAllowedTracks(OriginalThenEnglish(true), "Japanese");
 
         CollectionAssert.AreEqual(new[] { 1, 2 }, Indexes(result));
-    }
-
-    [TestMethod]
-    public void UnlabeledOriginalBesideTaggedDub_WrittenAsTheOriginalLanguage()
-    {
-        var file = MakeFile("Japanese", Video(0), Audio(1, "Undetermined", isDefault: true), Audio(2, "English"));
-
-        var plan = file.BuildTargetFromProfile(MakeProfile(OriginalThenEnglish(true)));
-
-        Assert.AreEqual("jpn", plan.Tracks.Single(t => t.Index == 1).LanguageCode);
-        Assert.AreEqual("eng", plan.Tracks.Single(t => t.Index == 2).LanguageCode);
     }
 
     [TestMethod]
@@ -154,7 +140,7 @@ public class UndeterminedTracksTests
     }
 
     [TestMethod]
-    public void UnlabeledSubtitles_TakenAsOriginalWhenNoneIsTagged()
+    public void UnlabeledSubtitles_KeptWhenNoneIsInTheOriginalLanguage()
     {
         var tracks = new List<TrackSnapshot> { Sub(1, "Undetermined"), Sub(2, "Undetermined", hi: true), Sub(3, "Dutch") };
         var settings = EnglishSubtitles();
@@ -163,14 +149,6 @@ public class UndeterminedTracksTests
         var result = tracks.GetAllowedTracks(settings, "English");
 
         CollectionAssert.AreEqual(new[] { 1, 2 }, Indexes(result));
-    }
-
-    [TestMethod]
-    public void HasOriginalLanguageTrack_IgnoresUnlabeledTracks()
-    {
-        Assert.IsFalse(TwoUnlabeledAudio().HasOriginalLanguageTrack("English"));
-        Assert.IsTrue(new List<TrackSnapshot> { Audio(1, "French (Canada)") }.HasOriginalLanguageTrack("French"));
-        Assert.IsFalse(new List<TrackSnapshot> { Audio(1, "English") }.HasOriginalLanguageTrack(null));
     }
 
     // --- An unlabeled main track beside tagged English commentaries ---
@@ -208,12 +186,6 @@ public class UndeterminedTracksTests
     }
 
     [TestMethod]
-    public void CommentaryDoesNotCountAsTheOriginalBeingTagged()
-    {
-        Assert.IsFalse(CommentariesBesideUnlabeledAudio().HasOriginalLanguageTrack("English"));
-    }
-
-    [TestMethod]
     public void ForeignFilmWithOnlyAnEnglishCommentary_KeepsTheFilm()
     {
         // Nothing wanted but a commentary: the film's own track beats a lone commentary.
@@ -243,6 +215,48 @@ public class UndeterminedTracksTests
         var result = tracks.GetAllowedTracks(OriginalThenEnglish(false), "English");
 
         CollectionAssert.AreEqual(new[] { 1, 2 }, Indexes(result));
+    }
+
+    [TestMethod]
+    public void DubJoiningAnAudioDescription_DoesNotReplaceIt()
+    {
+        // The Japanese main track is in an excluded codec. An English dub is not the film.
+        var tracks = new List<TrackSnapshot>
+        {
+            Audio(1, "Japanese", nameof(AudioCodec.Aac), vi: true),
+            Audio(2, "Japanese", nameof(AudioCodec.Dts), isDefault: true),
+            Audio(3, "English", nameof(AudioCodec.Aac))
+        };
+        var settings = new TrackSettings
+        {
+            Enabled = true, RemoveImpaired = true, ExcludeCodecs = true, ExcludedAudioCodecs = [AudioCodec.Dts],
+            AllowedLanguages = [IsoLanguage.OriginalLanguage]
+        };
+
+        CollectionAssert.AreEqual(new[] { 1, 3 }, Indexes(tracks.GetAllowedTracks(settings, "Japanese")));
+    }
+
+    [TestMethod]
+    public void UnlabeledTracks_FollowTheProfileWhenTheOriginalIsAnUnusedFallback()
+    {
+        var tracks = new List<TrackSnapshot>
+        {
+            Audio(1, "English", isDefault: true),
+            Audio(2, "Undetermined"),
+            Audio(3, "Undetermined")
+        };
+        var settings = new TrackSettings
+        {
+            Enabled = true, AssumeUndeterminedIsOriginal = true,
+            AllowedLanguages =
+            [
+                IsoLanguage.Find("English"),
+                new LanguagePreference(IsoLanguage.Find("French")) { IsFallback = true },
+                new LanguagePreference(IsoLanguage.Find("Undetermined")) { MaxTracks = 1 }
+            ]
+        };
+
+        CollectionAssert.AreEqual(new[] { 1, 2 }, Indexes(tracks.GetAllowedTracks(settings, "French")));
     }
 
     [TestMethod]

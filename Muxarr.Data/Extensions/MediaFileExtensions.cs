@@ -620,9 +620,9 @@ public static class MediaFileExtensions
 
         if (s.Enabled)
         {
-            var originalTagged = tracks.HasOriginalLanguageTrack(originalLanguage);
-            string LanguageOf(T t) =>
-                ResolveLanguage(t, originalLanguage, t.ShouldResolveUndetermined(s, originalTagged, originalLanguage));
+            var assumeUndetermined = tracks.Count == 1
+                                     && tracks[0].ShouldResolveUndetermined(s, 1, originalLanguage);
+            string LanguageOf(T t) => ResolveLanguage(t, originalLanguage, assumeUndetermined);
 
             var reasons = new Dictionary<T, string>();
 
@@ -665,40 +665,39 @@ public static class MediaFileExtensions
 
             allowedTracks = tracks.Where(kept.Contains).ToList();
 
-            // 4. Audio always keeps the film itself: silence is never correct, and nor is
-            //    a film left with only its commentary or audio description (one film
-            //    kept two English commentaries and lost its unlabeled main track).
-            //    When nothing kept is a main track, the best main track joins what is
-            //    kept, and the extras that were only kept for want of one go again.
-            //    For subtitles, having none is fine — users can add "Undetermined" to
-            //    their allowed languages if they want to keep unlabeled tracks.
+            bool CodecAllowed(T t) => !s.ExcludeCodecs || (t.Type == MediaTrackType.Audio
+                ? !s.ExcludedAudioCodecs.Contains(t.GetAudioCodec())
+                : !s.ExcludedCodecs.Contains(t.GetSubtitleCodec()));
+            bool Wanted(T t) => MatchingPreferences(t.LanguageName, originalLanguage, s).Count > 0
+                                || SameBaseLanguage(t.LanguageName, originalLanguage);
+            var hadMainTrack = allowedTracks.Any(t => !IsExtra(t));
+
+            // 4. Nothing kept is the film in its original language, so an unlabeled track is probably it.
+            //    It stays as it is: taking it for the original would let a guess decide what else goes.
+            if (s.AssumeUndeterminedIsOriginal && IsKnownLanguage(originalLanguage)
+                && MatchingPreferences(originalLanguage!, originalLanguage, s).Any(p => !inactive.Contains(p))
+                && !allowedTracks.Any(t => !IsExtra(t) && SameBaseLanguage(LanguageOf(t), originalLanguage)))
+            {
+                // Not the ones the profile has its own entry for, that entry already decided.
+                var unlabeled = tracks.Where(t => IsUnlabeled(t) && !IsExtra(t) && CodecAllowed(t)
+                                                  && keptBy[t].Count == 0);
+                allowedTracks = allowedTracks.Union(unlabeled).OrderBy(t => t.Index).ToList();
+            }
+
+            // 5. Audio always keeps the film itself: silence is never correct, and neither is a film
+            //    left with only its commentary or audio description. Subtitles can go to zero.
             if (tracks[0].Type != MediaTrackType.Subtitles && !allowedTracks.Any(t => !IsExtra(t)))
             {
-                bool CodecAllowed(T t) => !s.ExcludeCodecs || !s.ExcludedAudioCodecs.Contains(t.GetAudioCodec());
-                List<T> candidates;
-                if (allowedTracks.Count == 0)
-                {
-                    // Nothing kept at all: the film's own track if it has one, else its
-                    // best extra. An excluded codec only ranks lower here, as silence
-                    // is worse.
-                    candidates = tracks.Where(t => !IsExtra(t)).ToList();
-                    if (candidates.Count == 0)
-                    {
-                        candidates = tracks;
-                    }
-                }
-                else
-                {
-                    // Only extras kept: a main track joins them, but not one in a codec
-                    // the profile excludes; then the extras are all there is to play.
-                    candidates = tracks.Where(t => !IsExtra(t) && CodecAllowed(t)).ToList();
-                }
+                // With nothing kept at all an excluded codec only ranks lower, silence is worse.
+                var mainTracks = tracks.Where(t => !IsExtra(t)).ToList();
+                var candidates = allowedTracks.Count > 0
+                    ? mainTracks.Where(CodecAllowed).ToList()
+                    : mainTracks.Count > 0 ? mainTracks : tracks;
 
                 if (candidates.Count > 0)
                 {
                     (bool Wanted, bool CodecAllowed, bool NotCommentary, bool NotImpaired) Rank(T t) => (
-                        MatchingPreferences(t.LanguageName, originalLanguage, s).Count > 0 ||
-                        SameBaseLanguage(t.LanguageName, originalLanguage),
+                        Wanted(t),
                         CodecAllowed(t),
                         !t.IsCommentary,
                         !IsImpaired(t));
@@ -713,32 +712,32 @@ public static class MediaFileExtensions
                         .ThenBy(t => t.Index)
                         .First();
 
-                    // A track with no language could be the one the user wants, so
-                    // when the main track is one, its unlabeled peers stay with it:
-                    // two unlabeled 5.1 tracks are as likely the same film in AC-3
-                    // and DTS as one of them is a dub. A labeled foreign track is a
-                    // known unwanted language, so only the one main track stays.
+                    // An unlabeled track could be the wanted one, so its equally good unlabeled peers stay
+                    // with it. A labeled foreign track is a known unwanted language, only the one stays.
                     var added = IsUnlabeled(best)
-                        ? candidates.Where(t => t.Index == best.Index || (IsUnlabeled(t) && Rank(t) == Rank(best))).ToList()
+                        ? candidates.Where(t => t.Index == best.Index || (IsUnlabeled(t) && Rank(t) == Rank(best)))
                         : [best];
+                    allowedTracks = allowedTracks.Union(added).OrderBy(t => t.Index).ToList();
+                }
+            }
 
-                    // Commentary and AD kept only because nothing else was left go now
-                    // that the film is there, as the profile asked.
-                    foreach (var extra in allowedTracks.ToList())
+            // Commentary and AD that only stayed for want of a main track go again once the film is there.
+            // A dub in a language nobody asked for is not the film, they stay beside that.
+            if (!hadMainTrack && tracks[0].Type == MediaTrackType.Audio
+                && allowedTracks.Any(t => !IsExtra(t) && (IsUnlabeled(t) || Wanted(t))))
+            {
+                foreach (var extra in allowedTracks.Where(t => IsExtra(t)).ToList())
+                {
+                    if (s.RemoveCommentary && extra.IsCommentary)
                     {
-                        if (s.RemoveCommentary && extra.IsCommentary)
-                        {
-                            allowedTracks.Remove(extra);
-                            reasons[extra] = "commentary";
-                        }
-                        else if (s.RemoveImpaired && IsImpaired(extra))
-                        {
-                            allowedTracks.Remove(extra);
-                            reasons[extra] = "SDH or audio description";
-                        }
+                        allowedTracks.Remove(extra);
+                        reasons[extra] = "commentary";
                     }
-
-                    allowedTracks = allowedTracks.Concat(added).Distinct().OrderBy(t => t.Index).ToList();
+                    else if (s.RemoveImpaired && IsImpaired(extra))
+                    {
+                        allowedTracks.Remove(extra);
+                        reasons[extra] = "SDH or audio description";
+                    }
                 }
             }
 
@@ -987,44 +986,27 @@ public static class MediaFileExtensions
 
     /// <summary>
     /// Whether an undetermined track should be resolved to the original language.
-    /// Checks: setting enabled, language code is "und", no track of its type already
-    /// tagged with the original language, original language resolvable. With no
-    /// track saying it is the original, the unlabeled ones are where the original
-    /// is (a film's own AC-3 and DTS, or its own audio beside a tagged dub); with
-    /// one, an unlabeled track beside it is something else.
-    /// A track whose name already resolved a language at scan
+    /// Checks: setting enabled, language code is "und", single track of type, original
+    /// language resolvable. A track whose name already resolved a language at scan
     /// time ("VFQ" → French (Canada)) keeps its und code but is not undetermined.
     /// An explicit "Undetermined" in the allowed list wins over the assumption: the
     /// filter keeps the track as undetermined, so the write must leave it that way
     /// or the next conversion removes it under a language the profile never allowed.
     /// </summary>
     public static bool ShouldResolveUndetermined(this IMediaTrack track, TrackSettings? settings,
-        bool originalLanguageTagged, string? originalLanguage)
+        int totalTracksOfType, string? originalLanguage)
     {
         var named = IsoLanguage.Find(track.LanguageName);
         return settings is { AssumeUndeterminedIsOriginal: true }
                && !settings.AllowedLanguages.Any(x => x.Name == IsoLanguage.UndeterminedName)
                && track.LanguageCode == "und"
                && (named == IsoLanguage.Unknown || named.Name == IsoLanguage.UndeterminedName)
-               && !originalLanguageTagged
-               && IsKnownLanguage(originalLanguage);
+               && totalTracksOfType == 1
+               && !string.IsNullOrEmpty(originalLanguage)
+               && IsoLanguage.Find(originalLanguage) != IsoLanguage.Unknown;
     }
 
-    /// <summary>
-    /// Whether any of these tracks is the film itself tagged with the original language.
-    /// Pass the file's tracks of one type, as the source has them. Extras do not count:
-    /// a tagged English commentary beside an unlabeled main track
-    /// says nothing about which language the main track is.
-    /// </summary>
-    public static bool HasOriginalLanguageTrack<T>(this IEnumerable<T> tracksOfType, string? originalLanguage)
-        where T : IMediaTrack
-    {
-        return IsKnownLanguage(originalLanguage)
-               && tracksOfType.Any(t => !IsUnlabeled(t) && !IsExtra(t) && SameBaseLanguage(t.LanguageName, originalLanguage));
-    }
-
-    // Commentary, audio description and forced subtitles: tracks that go with the film
-    // rather than being it.
+    // Commentary, audio description and forced subtitles: tracks that go with the film rather than being it.
     private static bool IsExtra(IMediaTrack track)
     {
         return track.IsCommentary
@@ -1186,7 +1168,7 @@ public static class MediaFileExtensions
     }
 
     private static void ApplyProfileMutations(List<TrackSnapshot> snapshots, Profile profile,
-        bool audioOriginalTagged, bool subtitleOriginalTagged, string? originalLanguage, bool standardizeNames = true)
+        int totalAudioTracks, int totalSubtitleTracks, string? originalLanguage, bool standardizeNames = true)
     {
         foreach (var snapshot in snapshots)
         {
@@ -1204,8 +1186,8 @@ public static class MediaFileExtensions
                 ? profile.AudioSettings
                 : profile.SubtitleSettings;
 
-            var originalTagged = snapshot.Type == MediaTrackType.Audio ? audioOriginalTagged : subtitleOriginalTagged;
-            snapshot.ApplyTrackMutations(settings, originalTagged, originalLanguage, standardizeNames);
+            var totalTracksOfType = snapshot.Type == MediaTrackType.Audio ? totalAudioTracks : totalSubtitleTracks;
+            snapshot.ApplyTrackMutations(settings, totalTracksOfType, originalLanguage, standardizeNames);
         }
 
         ReassignPreviewDefaultFlags(snapshots, profile.AudioSettings, MediaTrackType.Audio, originalLanguage);
@@ -1219,10 +1201,10 @@ public static class MediaFileExtensions
     /// undetermined language resolution, and optionally track name standardization.
     /// </summary>
     public static void ApplyTrackMutations(this TrackSnapshot track, TrackSettings? settings,
-        bool originalLanguageTagged, string? originalLanguage, bool standardizeNames = true)
+        int totalTracksOfType, string? originalLanguage, bool standardizeNames = true)
     {
         track.CorrectFlagsFromTrackName();
-        track.ApplyProfileState(settings, originalLanguageTagged, originalLanguage, standardizeNames);
+        track.ApplyProfileState(settings, totalTracksOfType, originalLanguage, standardizeNames);
     }
 
     /// <summary>
@@ -1233,9 +1215,9 @@ public static class MediaFileExtensions
     /// just put the old ones back.
     /// </summary>
     private static void ApplyProfileState(this TrackSnapshot track, TrackSettings? settings,
-        bool originalLanguageTagged, string? originalLanguage, bool standardizeNames)
+        int totalTracksOfType, string? originalLanguage, bool standardizeNames)
     {
-        if (track.ShouldResolveUndetermined(settings, originalLanguageTagged, originalLanguage))
+        if (track.ShouldResolveUndetermined(settings, totalTracksOfType, originalLanguage))
         {
             var iso = IsoLanguage.Find(originalLanguage!);
             track.LanguageName = originalLanguage!;
@@ -1279,9 +1261,9 @@ public static class MediaFileExtensions
     {
         var settings = profile == null ? null : SettingsFor(track.Type, profile);
         var family = file.Snapshot.ContainerType.ToContainerFamily();
-        var originalTagged = siblings.Where(t => t.Type == track.Type).HasOriginalLanguageTrack(file.OriginalLanguage);
+        var totalOfType = siblings.Count(t => t.Type == track.Type);
 
-        var standardized = StandardizedName(track, settings, family, originalTagged, file.OriginalLanguage);
+        var standardized = StandardizedName(track, settings, family, totalOfType, file.OriginalLanguage);
         var wasStandardized = standardized != null
                               && string.Equals(track.Name ?? "", standardized, StringComparison.Ordinal);
         var language = track.LanguageName;
@@ -1292,7 +1274,7 @@ public static class MediaFileExtensions
         var name = track.Name;
         if (wasStandardized)
         {
-            name = StandardizedName(track, settings, family, originalTagged, file.OriginalLanguage);
+            name = StandardizedName(track, settings, family, totalOfType, file.OriginalLanguage);
         }
         else
         {
@@ -1327,7 +1309,7 @@ public static class MediaFileExtensions
     // The name the profile's standardization would give this track, or null when
     // it doesn't standardize this type.
     private static string? StandardizedName(TrackSnapshot track, TrackSettings? settings,
-        ContainerFamily family, bool originalLanguageTagged, string? originalLanguage)
+        ContainerFamily family, int totalTracksOfType, string? originalLanguage)
     {
         if (settings is not { StandardizeTrackNames: true })
         {
@@ -1335,7 +1317,7 @@ public static class MediaFileExtensions
         }
 
         var preview = track.ToSnapshot();
-        preview.ApplyProfileState(settings, originalLanguageTagged, originalLanguage, standardizeNames: true);
+        preview.ApplyProfileState(settings, totalTracksOfType, originalLanguage, standardizeNames: true);
         return CarryInName(preview.Name, preview, family);
     }
 
@@ -1491,11 +1473,11 @@ public static class MediaFileExtensions
             return file.ToTargetSnapshotFromSource();
         }
 
-        var sourceTracks = file.Snapshot.Tracks;
         var allowed = GetAllowedTracks(file, profile).ToSnapshots();
+        // Counted on what stays, which is the file the next scan sees.
         ApplyProfileMutations(allowed, profile,
-            sourceTracks.GetAudioTracks().HasOriginalLanguageTrack(file.OriginalLanguage),
-            sourceTracks.GetSubtitleTracks().HasOriginalLanguageTrack(file.OriginalLanguage),
+            allowed.Count(t => t.Type == MediaTrackType.Audio),
+            allowed.Count(t => t.Type == MediaTrackType.Subtitles),
             file.OriginalLanguage);
 
         var target = new ConversionPlan

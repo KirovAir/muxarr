@@ -65,11 +65,6 @@ public class UnlabeledAudioConversionTests : IntegrationTestBase
         Assert.AreEqual(2, audio.Count, $"both audio tracks must survive. Log:\n{done.LogText()}");
         CollectionAssert.AreEquivalent(new[] { "Ac3", "Dts" }, audio.Select(t => t.Codec).ToArray());
         Assert.AreEqual(0, probed.Snapshot.Tracks.Count(t => t.Type == MediaTrackType.Subtitles), "Dutch is not wanted");
-        if (assumeUndetermined)
-        {
-            Assert.IsTrue(audio.All(t => t.LanguageName == "English"), "taken as the original language and tagged so");
-        }
-
         StringAssert.Contains(done.LogText(), "Removing subtitle #3 Dutch");
         StringAssert.Contains(done.LogText(), "Dutch is not one of the profile's languages.");
         Assert.IsFalse(done.LogText().Contains("Removing audio"), done.LogText());
