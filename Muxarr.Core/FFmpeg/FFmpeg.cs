@@ -153,9 +153,16 @@ public static class FFmpeg
             throw new ArgumentException("At least one track is required.", nameof(delta));
         }
 
+        var info = await GetStreamInfo(input);
+        if (info.Result == null)
+        {
+            throw new Exception($"Could not read the streams of {input}: {info.Error?.Trim()}");
+        }
+
         var muxerFormat = GetMp4MuxerFormat(input);
-        var pictures = muxerFormat == "mp4" ? await GetAttachedPictures(input) : [];
-        var args = BuildRemuxArguments(input, output, delta, muxerFormat, trimToMs, pictures);
+        var pictures = muxerFormat == "mp4" ? GetAttachedPictures(info.Result) : [];
+        var args = BuildRemuxArguments(input, output, delta, muxerFormat, trimToMs, pictures,
+            GetTrackNames(info.Result));
 
         // A trimmed output stops at the cut, so that is what progress runs to.
         return await ExecuteAsync(args, trimToMs ?? sourceDurationMs, onProgress, timeout);
@@ -163,18 +170,20 @@ public static class FFmpeg
 
     // Cover art: video streams with the attached_pic disposition. They are not tracks, so the
     // plan never lists them. Chapter thumbnails carry it too, but come out of the muxer as a video track.
-    private static async Task<List<int>> GetAttachedPictures(string input)
+    private static List<int> GetAttachedPictures(FFprobeResult info)
     {
-        var info = await GetStreamInfo(input);
-        if (info.Result == null)
-        {
-            throw new Exception($"Could not read the streams of {input}: {info.Error?.Trim()}");
-        }
-
-        return info.Result.Streams
+        return info.Streams
             .Where(s => s.CodecType == "video" && s.Disposition is { AttachedPic: 1, TimedThumbnails: 0 })
             .Select(s => s.Index)
             .ToList();
+    }
+
+    // ffmpeg reads a track name as the "name" tag but only writes "title", so a copy drops it.
+    private static Dictionary<int, string> GetTrackNames(FFprobeResult info)
+    {
+        return info.Streams
+            .Where(s => !string.IsNullOrEmpty(s.Tags?.GetValueOrDefault("name")))
+            .ToDictionary(s => s.Index, s => s.Tags!["name"]);
     }
 
     internal static string GetMp4MuxerFormat(string path)
@@ -256,7 +265,8 @@ public static class FFmpeg
     }
 
     public static string BuildRemuxArguments(string input, string output, ConversionPlan delta,
-        string muxerFormat = "mp4", long? trimToMs = null, IReadOnlyList<int>? attachedPictures = null)
+        string muxerFormat = "mp4", long? trimToMs = null, IReadOnlyList<int>? attachedPictures = null,
+        IReadOnlyDictionary<int, string>? sourceNames = null)
     {
         var pictures = attachedPictures ?? [];
         var tracks = delta.Tracks;
@@ -310,9 +320,11 @@ public static class FFmpeg
         {
             var track = tracks[outIdx];
 
-            if (track.Name != null)
+            // A name the plan leaves alone still has to be passed on, or the copy loses it.
+            var name = track.Name ?? sourceNames?.GetValueOrDefault(track.Index);
+            if (name != null)
             {
-                sb.Append($" -metadata:s:{outIdx} title={FFmpegHelper.EscapeValue(track.Name)}");
+                sb.Append($" -metadata:s:{outIdx} title={FFmpegHelper.EscapeValue(name)}");
             }
 
             if (track.LanguageCode != null)

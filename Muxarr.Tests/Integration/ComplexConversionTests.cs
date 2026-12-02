@@ -271,6 +271,30 @@ public class ComplexConversionTests : IntegrationTestBase
         Assert.IsFalse(after.HasNonStandardMetadata, "nothing may be left to queue");
     }
 
+    // ffmpeg reads an MP4 track name as "name" and writes "title", so a plain copy drops it.
+    [TestMethod]
+    public async Task Custom_Mp4_UntouchedTrackNames_SurviveTheRemux()
+    {
+        var path = CopyFixture("test_rich.mp4");
+        var profile = await Fixture.SeedProfile();
+        var file = await Fixture.ScanAndPersist(path, profile);
+
+        var tracks = file.Snapshot.Tracks.ToSnapshots();
+        tracks.Remove(tracks.Last(t => t.Type == MediaTrackType.Subtitles));
+        var names = tracks.ToDictionary(t => t.Index, t => t.Name);
+        Assert.IsTrue(names.Values.Count(n => !string.IsNullOrEmpty(n)) > 1, "fixture: named tracks");
+
+        var conversion = await Fixture.SeedConversion(file, file.BuildTargetFromCustom(tracks), true);
+        await Fixture.Converter.RunAsync(CancellationToken.None);
+        await Fixture.AssertStateAsync(conversion.Id, ConversionState.Completed);
+
+        var probed = await FileAssertions.ProbeAsync(path);
+        foreach (var track in probed.Snapshot.Tracks)
+        {
+            Assert.AreEqual(names[track.Index], track.Name, $"track {track.Index}");
+        }
+    }
+
     // --- Custom conversion + mkvpropedit stress suite ---
 
     [TestMethod]
