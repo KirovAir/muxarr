@@ -413,7 +413,7 @@ public static class MediaFileExtensions
             var iso = IsoLanguage.Find(ietf);
             if (iso != IsoLanguage.Unknown)
             {
-                var redundant = legacy != null && !iso.IsVariant && IsoLanguage.Find(legacy) == iso;
+                var redundant = legacy != null && iso.IetfTag == null && IsoLanguage.Find(legacy) == iso;
                 return redundant ? legacy! : ietf;
             }
         }

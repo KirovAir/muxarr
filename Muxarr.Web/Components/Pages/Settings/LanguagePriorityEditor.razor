@@ -33,7 +33,7 @@
             }
             else
             {
-                <span class="lpe-lang-name">@pref.Name</span>
+                <span class="lpe-lang-name">@pref.DisplayName</span>
                 <span class="lpe-lang-code">@pref.ThreeLetterCode</span>
             }
 
@@ -140,7 +140,7 @@
                           SearchInput="@_searchInput"
                           OnSearchInput="OnSearchInput"
                           OnSelectItem="OnSelect">
-                <ListTemplate>@context.Name@(context.NativeName != context.Name ? $" — {context.NativeName}" : "")@(context.ThreeLetterCode != null ? $" ({context.ThreeLetterCode.ToUpperInvariant()})" : "")</ListTemplate>
+                <ListTemplate>@context.DisplayName@(context.NativeName != context.Name ? $" — {context.NativeName}" : "")@(context.ThreeLetterCode != null ? $" ({context.ThreeLetterCode.ToUpperInvariant()})" : "")</ListTemplate>
             </AutoComplete>
         </div>
         @if (!HasOriginalLanguage)
@@ -158,7 +158,7 @@
     {
         <small class="form-text text-warning d-block mt-2">
             <i class="bi bi-exclamation-triangle me-1"></i>
-            <strong>@variant.Name</strong> keeps @variant.Base.Name tracks, but drops any identified as a
+            <strong>@variant.DisplayName</strong> keeps @variant.Base.Name tracks, but drops any identified as a
             different @variant.Base.Name region by their language tag or track name.
             Tracks that have no region are kept.
         </small>
@@ -193,7 +193,7 @@
 
     private static string Label(LanguagePreference pref)
     {
-        return pref.IsOriginalLanguagePlaceholder ? "original language" : pref.Name;
+        return pref.IsOriginalLanguagePlaceholder ? "original language" : pref.DisplayName;
     }
 
     // Only the anchors are numbered: a group is one slot in the priority order,
