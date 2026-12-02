@@ -84,6 +84,14 @@ else
                 </ToolTip>
             }
 
+            @if (Settings.Coverage != SubtitleCoverage.Both)
+            {
+                var forcedOnly = Settings.Coverage == SubtitleCoverage.ForcedOnly;
+                <ToolTip Tip="@(forcedOnly ? "Only forced subtitles are kept" : "Forced subtitles are removed")">
+                    <span class="badge text-bg-warning me-1">@(forcedOnly ? "Forced only" : "Full only")</span>
+                </ToolTip>
+            }
+
             @if (Settings.ExcludeCodecs && ExcludedCodecNames.Length > 0)
             {
                 <ToolTip Tip="@($"Excluding codecs: {ExcludedCodecNames}")">

@@ -24,7 +24,7 @@ public class ConvergenceTests
     public void EveryLayout_SettlesAfterOneConversion(MediaTrackType type)
     {
         var failures = new List<string>();
-        foreach (var (label, settings) in SettingsVariants())
+        foreach (var (label, settings) in SettingsVariants(type))
         foreach (var original in new[] { "English", null })
         foreach (var layout in Layouts(type))
         {
@@ -69,7 +69,7 @@ public class ConvergenceTests
         }
     }
 
-    private static IEnumerable<(string Label, TrackSettings Settings)> SettingsVariants()
+    private static IEnumerable<(string Label, TrackSettings Settings)> SettingsVariants(MediaTrackType type)
     {
         var english = IsoLanguage.Find("English");
         var french = IsoLanguage.Find("French");
@@ -89,14 +89,22 @@ public class ConvergenceTests
         foreach (var commentary in new[] { false, true })
         foreach (var impaired in new[] { false, true })
         foreach (var max in new int?[] { null, 1 })
+        foreach (var coverage in Enum.GetValues<SubtitleCoverage>())
         {
-            yield return ($"[{name}] assume und {assume}, remove commentary {commentary}, remove impaired {impaired}, max {max}",
+            // Audio has no coverage, and commentary removal has nothing to do with it.
+            if (coverage != SubtitleCoverage.Both && (type == MediaTrackType.Audio || commentary))
+            {
+                continue;
+            }
+
+            yield return ($"[{name}] assume und {assume}, remove commentary {commentary}, remove impaired {impaired}, max {max}, {coverage}",
                 new TrackSettings
                 {
                     Enabled = true,
                     AssumeUndeterminedIsOriginal = assume,
                     RemoveCommentary = commentary,
                     RemoveImpaired = impaired,
+                    Coverage = coverage,
                     AllowedLanguages = languages.Select((l, i) => new LanguagePreference(l)
                     {
                         MaxTracks = max, IsFallback = secondIsFallback && i == 1

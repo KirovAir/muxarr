@@ -48,6 +48,35 @@
                     }</small>
             </div>
 
+            @if (!IsAudio)
+            {
+                <div class="mb-3">
+                    <label class="form-label mb-1" for="subtitleCoverage">Subtitle types</label>
+                    <select id="subtitleCoverage" class="form-select form-select-sm" style="max-width: 320px;"
+                            value="@Settings.Coverage"
+                            @onchange="e => Settings.Coverage = Enum.Parse<SubtitleCoverage>(e.Value?.ToString() ?? nameof(SubtitleCoverage.Both))">
+                        <option value="@nameof(SubtitleCoverage.Both)">Full and forced</option>
+                        <option value="@nameof(SubtitleCoverage.FullOnly)">Full only</option>
+                        <option value="@nameof(SubtitleCoverage.ForcedOnly)">Forced only</option>
+                    </select>
+                    <small class="form-text text-muted d-block">
+                        @switch (Settings.Coverage)
+                        {
+                            case SubtitleCoverage.FullOnly:
+                                <text>Forced subtitles are removed, also when they are all a language has.</text>
+                                break;
+                            case SubtitleCoverage.ForcedOnly:
+                                <text>Only forced subtitles stay, the ones for foreign dialogue and signs. A language
+                                    without one keeps no subtitles.</text>
+                                break;
+                            default:
+                                <text>Full subtitles and forced ones (foreign dialogue and signs) are both kept.</text>
+                                break;
+                        }
+                    </small>
+                </div>
+            }
+
             <div class="mb-3 form-check form-switch">
                 <InputCheckbox id="@($"assumeUnd{TrackTypeLabel}")" class="form-check-input"
                                @bind-Value="Settings.AssumeUndeterminedIsOriginal"/>

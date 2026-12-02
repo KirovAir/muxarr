@@ -1125,4 +1125,52 @@ public class TrackFilterTests
 
         CollectionAssert.AreEqual(new[] { 1 }, result.Select(t => t.Index).ToArray());
     }
+
+    // Issue #27: forced subtitles without the full ones, or the other way round.
+    [TestMethod]
+    [DataRow(SubtitleCoverage.Both, new[] { 1, 2, 3 })]
+    [DataRow(SubtitleCoverage.FullOnly, new[] { 1, 3 })]
+    [DataRow(SubtitleCoverage.ForcedOnly, new[] { 2 })]
+    public void Subtitles_Coverage_DecidesBetweenFullAndForced(SubtitleCoverage coverage, int[] expected)
+    {
+        var tracks = new List<TrackSnapshot>
+        {
+            Sub(1, "English"),
+            Sub(2, "English", forced: true),
+            Sub(3, "English", hi: true)
+        };
+        var settings = new TrackSettings
+        {
+            Enabled = true, Coverage = coverage, AllowedLanguages = [IsoLanguage.Find("English")]
+        };
+
+        var result = tracks.GetAllowedTracks(settings, "English");
+
+        CollectionAssert.AreEqual(expected, result.Select(t => t.Index).ToArray());
+    }
+
+    [TestMethod]
+    public void Subtitles_ForcedOnly_AForcedTrackCountsAsTheLanguage()
+    {
+        // English has a forced subtitle, so the Dutch fallback is not needed. Without one it is.
+        var settings = new TrackSettings
+        {
+            Enabled = true, Coverage = SubtitleCoverage.ForcedOnly,
+            AllowedLanguages =
+            [
+                IsoLanguage.Find("English"),
+                new LanguagePreference(IsoLanguage.Find("Dutch")) { IsFallback = true }
+            ]
+        };
+        var withForcedEnglish = new List<TrackSnapshot>
+        {
+            Sub(1, "English"), Sub(2, "English", forced: true), Sub(3, "Dutch", forced: true)
+        };
+        var withoutForcedEnglish = new List<TrackSnapshot> { Sub(1, "English"), Sub(2, "Dutch", forced: true) };
+
+        CollectionAssert.AreEqual(new[] { 2 },
+            withForcedEnglish.GetAllowedTracks(settings, "English").Select(t => t.Index).ToArray());
+        CollectionAssert.AreEqual(new[] { 2 },
+            withoutForcedEnglish.GetAllowedTracks(settings, "English").Select(t => t.Index).ToArray());
+    }
 }

@@ -95,12 +95,21 @@ public class Profile : AuditableEntity
     public ICollection<MediaFile> MediaFiles { get; set; } = new List<MediaFile>();
 }
 
+// Which of a language's full and forced subtitles are kept. Audio ignores it.
+public enum SubtitleCoverage
+{
+    Both,
+    FullOnly,
+    ForcedOnly
+}
+
 public class TrackSettings
 {
     public bool Enabled { get; set; }
     public List<LanguagePreference> AllowedLanguages { get; set; } = new();
     public bool RemoveCommentary { get; set; }
     public bool RemoveImpaired { get; set; }
+    public SubtitleCoverage Coverage { get; set; }
     public bool AssumeUndeterminedIsOriginal { get; set; }
 
     /// <summary>
