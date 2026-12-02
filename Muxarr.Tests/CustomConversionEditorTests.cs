@@ -1,6 +1,8 @@
+using System.Text.Json;
 using Muxarr.Core.Language;
 using Muxarr.Core.Models;
 using Muxarr.Data.Entities;
+using Muxarr.Data.Extensions;
 using Muxarr.Web.Components.Shared.Modals;
 using static Muxarr.Tests.TestData;
 
@@ -28,6 +30,30 @@ public class CustomConversionEditorTests
 
         CollectionAssert.AreEqual(new[] { 0, 1 }, editor.Build().Tracks.Select(t => t.Index).ToArray());
         Assert.AreEqual("English", editor.Tracks.First(t => t.Index == 1).Name);
+    }
+
+    // Apply Profile has to end where the profile itself would, or the next scan asks for the rest.
+    [TestMethod]
+    public void ApplyProfile_PlansWhatTheProfileWould()
+    {
+        var audio = Standardizing(IsoLanguage.OriginalLanguageName);
+        audio.AssumeUndeterminedIsOriginal = true;
+        var profile = MakeProfile(audio: audio, clearVideoNames: true);
+        var file = MakeFile("Japanese", Video(0, "Main Feature"), Audio(1, "Undetermined", trackName: "Stereo"));
+        file.Snapshot.ContainerType = "Matroska";
+        file.Profile = profile;
+        var editor = new CustomConversionEditor(file);
+
+        editor.ApplyProfile(profile);
+
+        var wanted = ConversionPlanExtensions.Delta(file.Snapshot, file.BuildTargetFromProfile(profile));
+        var planned = ConversionPlanExtensions.Delta(file.Snapshot, editor.Build());
+        Assert.IsTrue(wanted.Tracks.All(ConversionPlanExtensions.HasChanges), "both tracks have to change");
+        foreach (var (want, plan) in wanted.Tracks.Zip(planned.Tracks))
+        {
+            plan.NameLocked = want.NameLocked;
+            Assert.AreEqual(JsonSerializer.Serialize(want), JsonSerializer.Serialize(plan));
+        }
     }
 
     // The resolver downgrades a tag MP4 cannot hold and leaves the variant in the

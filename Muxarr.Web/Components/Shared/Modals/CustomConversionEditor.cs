@@ -98,7 +98,7 @@ public class CustomConversionEditor
 
             if (resolved.Name != null)
             {
-                editable.Name = string.IsNullOrEmpty(resolved.Name) ? null : resolved.Name;
+                editable.Name = resolved.Name;
             }
 
             if (resolved.LanguageCode != null)
@@ -131,6 +131,11 @@ public class CustomConversionEditor
             if (resolved.IsVisualImpaired is { } isAd)
             {
                 editable.IsVisualImpaired = isAd;
+            }
+
+            if (resolved.IsOriginal is { } isOriginal)
+            {
+                editable.IsOriginal = isOriginal;
             }
 
             // Matroska strips IsDub during resolution and encodes it in the title;
