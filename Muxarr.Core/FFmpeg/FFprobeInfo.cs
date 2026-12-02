@@ -91,6 +91,9 @@ public class FFprobeDisposition
     // equivalents as attachments, not tracks) and the scanner skips them.
     [JsonPropertyName("attached_pic")]
     public int AttachedPic { get; set; }
+
+    [JsonPropertyName("timed_thumbnails")]
+    public int TimedThumbnails { get; set; }
 }
 
 public class FFprobeChapter

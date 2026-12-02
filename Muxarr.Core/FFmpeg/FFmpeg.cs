@@ -162,14 +162,19 @@ public static class FFmpeg
     }
 
     // Cover art: video streams with the attached_pic disposition. They are not tracks, so the
-    // plan never lists them.
+    // plan never lists them. Chapter thumbnails carry it too, but come out of the muxer as a video track.
     private static async Task<List<int>> GetAttachedPictures(string input)
     {
         var info = await GetStreamInfo(input);
-        return info.Result?.Streams
-            .Where(s => s.CodecType == "video" && s.Disposition?.AttachedPic == 1)
+        if (info.Result == null)
+        {
+            throw new Exception($"Could not read the streams of {input}: {info.Error?.Trim()}");
+        }
+
+        return info.Result.Streams
+            .Where(s => s.CodecType == "video" && s.Disposition is { AttachedPic: 1, TimedThumbnails: 0 })
             .Select(s => s.Index)
-            .ToList() ?? [];
+            .ToList();
     }
 
     internal static string GetMp4MuxerFormat(string path)
