@@ -100,6 +100,10 @@
                     <div class="list-group-item bg-transparent px-0">
                         <div class="text-muted small mb-1">Original Language</div>
                         <span>@(string.IsNullOrEmpty(File.OriginalLanguage) ? "-" : File.OriginalLanguage)</span>
+                        @if (OriginalLanguageKeepsAll)
+                        {
+                            <small class="text-muted d-block">Not known yet, so "Original Language" in the profile keeps every language.</small>
+                        }
                     </div>
                     <div class="list-group-item bg-transparent px-0">
                         <div class="text-muted small mb-1">Assigned profile</div>
@@ -208,6 +212,12 @@
     private int _selectedProfileId;
     private Profile? _selectedProfile;
     private bool _isSubmitting;
+
+    private bool OriginalLanguageKeepsAll =>
+        IsoLanguage.Find(File?.OriginalLanguage) == IsoLanguage.Unknown
+        && _selectedProfile is { } profile
+        && new[] { profile.AudioSettings, profile.SubtitleSettings }
+            .Any(s => s.Enabled && s.AllowedLanguages.Any(l => l.IsOriginalLanguagePlaceholder && !l.IsFallback));
 
     private bool IsAddToQueueDisabled =>
         _isSubmitting || File?.Conversions.Any(c =>
