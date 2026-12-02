@@ -72,6 +72,10 @@
             <button class="btn btn-outline-secondary" @onclick="AnalyzeFile">
                 <i class="bi bi-search me-2"></i>Analyze File
             </button>
+            <button class="btn btn-outline-secondary" @onclick="ToggleIgnored"
+                    title="@(File.IsIgnored ? "Check this file against its profile again" : "Leave this file as it is: never flagged, never queued automatically")">
+                <i class="bi @(File.IsIgnored ? "bi-eye" : "bi-eye-slash") me-2"></i>@(File.IsIgnored ? "Stop Ignoring" : "Ignore File")
+            </button>
         </div>
     </div>
 
@@ -339,6 +343,13 @@
             _selectedProfile = _profiles.FirstOrDefault(p => p.Id == id);
             Preview = File!.BuildTargetFromProfile(_selectedProfile);
         }
+    }
+
+    private async Task ToggleIgnored()
+    {
+        await using var context = await ContextFactory.CreateDbContextAsync();
+        await MediaScanner.SetIgnored([File!.Id], !File.IsIgnored, context);
+        await LoadFile();
     }
 
     private async Task AnalyzeFile()

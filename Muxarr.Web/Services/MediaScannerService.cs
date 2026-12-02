@@ -344,8 +344,42 @@ public class MediaScannerService(
         }
     }
 
+    public async Task SetIgnored(IReadOnlyCollection<int> fileIds, bool ignored, AppDbContext context)
+    {
+        var files = await context.MediaFiles.WithTracksAndProfile().WhereIdsAsync(fileIds);
+        foreach (var file in files)
+        {
+            file.IsIgnored = ignored;
+
+            // A file that was never probed gets its flags from the next scan.
+            if (ignored || file.Snapshot != null)
+            {
+                ApplyProfileFlags(file, file.Profile);
+            }
+
+            if (ignored)
+            {
+                // What was already waiting in the queue for it goes too.
+                await context.MediaConversions
+                    .Where(c => c.MediaFileId == file.Id && c.State == ConversionState.New)
+                    .ExecuteDeleteAsync();
+            }
+        }
+
+        await context.SaveChangesAsync();
+    }
+
     private static void ApplyProfileFlags(MediaFile file, Profile? profile)
     {
+        // An ignored file never asks for work, so no filter, count or automatic queue picks it up.
+        if (file.IsIgnored)
+        {
+            file.HasRedundantTracks = false;
+            file.HasNonStandardMetadata = false;
+            file.HasRemovableChapters = false;
+            return;
+        }
+
         var target = file.BuildTargetFromProfile(profile);
         file.HasRedundantTracks = profile != null && target.Tracks.Count < file.Snapshot.TrackCount;
         file.HasNonStandardMetadata = file.CheckHasNonStandardMetadata(profile, target);

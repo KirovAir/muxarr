@@ -32,6 +32,7 @@ public static class MediaFileExtensions
             "metadata" => query.Where(x => x.HasNonStandardMetadata || x.HasRemovableChapters),
             "any" => query.Where(x => x.HasRedundantTracks || x.HasNonStandardMetadata || x.HasRemovableChapters),
             "warnings" => query.Where(x => x.HasScanWarning),
+            "ignored" => query.Where(x => x.IsIgnored),
             _ => query
         };
     }

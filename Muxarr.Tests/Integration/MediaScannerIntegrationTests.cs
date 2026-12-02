@@ -160,6 +160,48 @@ public class MediaScannerIntegrationTests : IntegrationTestBase
         Assert.IsTrue(file.HasRedundantTracks, "strict profile drops the non-English subtitles");
     }
 
+    // Issue #103: an ignored file stays in the library but never asks for work, also after a rescan.
+    [TestMethod]
+    public async Task IgnoredFile_AsksForNoWork_UntilItIsPutBack()
+    {
+        var path = CopyFixture("test_complex.mkv");
+        var seeded = await Fixture.SeedProfile("strict");
+        var strict = await Fixture.WithDbContext(async ctx =>
+        {
+            var p = await ctx.Profiles.FirstAsync(x => x.Id == seeded.Id);
+            p.SubtitleSettings = new TrackSettings
+            {
+                Enabled = true,
+                AllowedLanguages = [IsoLanguage.Find("English")]
+            };
+            await ctx.SaveChangesAsync();
+            return p;
+        });
+        var file = await Fixture.ScanAndPersist(path, strict);
+        Assert.IsTrue(file.NeedsWork, "fixture: the strict profile has work for this file");
+
+        async Task<MediaFile> Ignore(bool ignored)
+        {
+            return await Fixture.WithDbContext(async ctx =>
+            {
+                await Fixture.Scanner.SetIgnored([file.Id], ignored, ctx);
+                return await ctx.MediaFiles.AsNoTracking().FirstAsync(x => x.Id == file.Id);
+            });
+        }
+
+        await Fixture.SeedConversion(file, file.BuildTargetFromProfile(strict));
+        Assert.IsFalse((await Ignore(true)).NeedsWork);
+        Assert.AreEqual(0, await Fixture.WithDbContext(async ctx => await ctx.MediaConversions.CountAsync()),
+            "what was queued for the file goes with it");
+
+        await Fixture.Scanner.ScanFile(path, true, strict);
+        var rescanned = await Fixture.WithDbContext(async ctx => await ctx.MediaFiles.FirstAsync(x => x.Id == file.Id));
+        Assert.IsTrue(rescanned.IsIgnored);
+        Assert.IsFalse(rescanned.NeedsWork, "a forced rescan must not bring the flags back");
+
+        Assert.IsTrue((await Ignore(false)).NeedsWork);
+    }
+
     // Editing the settings of the profile a file already has moves the goalposts
     // just the same; the recompute must not depend on the profile id changing.
     [TestMethod]

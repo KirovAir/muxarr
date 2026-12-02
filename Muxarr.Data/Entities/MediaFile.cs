@@ -17,6 +17,7 @@ public class MediaFile : AuditableEntity, IHasId
     public bool HasNonStandardMetadata { get; set; }
     public bool HasRemovableChapters { get; set; }
     public bool IsHardlinked { get; set; }
+    public bool IsIgnored { get; set; }
     public DateTime FileLastWriteTime { get; set; }
     public DateTime FileCreationTime { get; set; }
 
@@ -71,6 +72,10 @@ public class MediaFileConfiguration : AuditEntityConfiguration<MediaFile>
             .HasDefaultValue(false);
 
         builder.Property(e => e.IsHardlinked)
+            .IsRequired()
+            .HasDefaultValue(false);
+
+        builder.Property(e => e.IsIgnored)
             .IsRequired()
             .HasDefaultValue(false);
 

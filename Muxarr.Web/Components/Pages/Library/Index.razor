@@ -65,23 +65,33 @@
                     <i class="bi bi-sliders me-1"></i>Batch edit @SelectedIds.Count
                 </button>
             </div>
+            <div class="col-auto">
+                <button @onclick="IgnoreSelected" class="btn btn-outline-secondary btn-sm" type="button"
+                        disabled="@_isQueueing"
+                        title="@(FileFilter == "ignored" ? "Check these files against their profile again" : "Leave these files as they are: never flagged, never queued automatically")">
+                    <i class="bi bi-eye-slash me-1"></i>@(FileFilter == "ignored" ? "Stop ignoring" : "Ignore") @SelectedIds.Count
+                </button>
+            </div>
         }
         @if (!string.IsNullOrEmpty(FileFilter) && TotalItems > 0)
         {
-            <div class="col-auto">
-                <button @onclick="QueueAllFiltered" class="btn btn-outline-success btn-sm" type="button"
-                        disabled="@_isQueueing">
-                    @if (_isQueueing)
-                    {
-                        <span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>
-                    }
-                    else
-                    {
-                        <i class="bi bi-collection-play me-1"></i>
-                    }
-                    Queue all @TotalItems to conversion
-                </button>
-            </div>
+            @if (FileFilter != "ignored")
+            {
+                <div class="col-auto">
+                    <button @onclick="QueueAllFiltered" class="btn btn-outline-success btn-sm" type="button"
+                            disabled="@_isQueueing">
+                        @if (_isQueueing)
+                        {
+                            <span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>
+                        }
+                        else
+                        {
+                            <i class="bi bi-collection-play me-1"></i>
+                        }
+                        Queue all @TotalItems to conversion
+                    </button>
+                </div>
+            }
             <div class="col-auto">
                 <button @onclick="BatchEditAllFiltered" class="btn btn-outline-primary btn-sm" type="button"
                         disabled="@_isQueueing">
@@ -110,6 +120,7 @@
                 <option value="metadata">Needs Metadata Fix</option>
                 <option value="any">Needs Any Work</option>
                 <option value="warnings">Has Scan Warning</option>
+                <option value="ignored">Ignored</option>
             </select>
             <button class="btn btn-sm @(_showAdvanced || HasAdvancedFilters ? "btn-primary" : "btn-outline-primary")"
                     @onclick="() => _showAdvanced = !_showAdvanced">
@@ -218,6 +229,10 @@
                             @if (file.IsHardlinked)
                             {
                                 <i class="bi bi-link-45deg text-secondary ms-1" title="Hardlinked file"></i>
+                            }
+                            @if (file.IsIgnored)
+                            {
+                                <i class="bi bi-eye-slash text-secondary ms-1" title="Ignored"></i>
                             }
                         </td>
                         <td class="mux-cell-inline">
@@ -627,6 +642,7 @@
         {
             await using var context = await ContextFactory.CreateDbContextAsync();
             var files = await ApplyFilters(context.MediaFiles.AsQueryable())
+                .Where(f => !f.IsIgnored)
                 .WithTracksAndProfile()
                 .ToListAsync();
             await QueueFiles(files);
@@ -698,6 +714,23 @@
         {
             ToastService.ShowWarning($"{skippedInaccessible} file(s) skipped — not accessible (mount may be offline).");
         }
+    }
+
+    // In the "Ignored" filter the button puts the files back, everywhere else it ignores them.
+    private async Task IgnoreSelected()
+    {
+        var ignore = FileFilter != "ignored";
+        var ids = SelectedIds.ToList();
+        await using (var context = await ContextFactory.CreateDbContextAsync())
+        {
+            await MediaScanner.SetIgnored(ids, ignore, context);
+        }
+
+        ToastService.ShowSuccess(ignore
+            ? $"Ignoring {ids.Count} file(s)."
+            : $"No longer ignoring {ids.Count} file(s).");
+        SelectedIds.ExceptWith(ids);
+        await UpdateList();
     }
 
     private void BatchEditSelected()
