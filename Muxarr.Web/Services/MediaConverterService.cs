@@ -398,9 +398,9 @@ public class MediaConverterService(
 
         // Re-scan file to get fresh track data before converting.
         // Prevents stale snapshots from a previous conversion or outdated scan.
-        await scanner.ScanMediaFile(conversion.MediaFile, true, context, conversion.MediaFile.Profile);
-        // The version the copy is made from. Checked again right before the swap.
+        // The version the plan and the copy are made from. Checked again right before the swap.
         var source = FileStamp.Of(conversion.MediaFile.Path);
+        await scanner.ScanMediaFile(conversion.MediaFile, true, context, conversion.MediaFile.Profile);
 
         if (conversion.MediaFile.HasScanWarning)
         {
@@ -787,23 +787,24 @@ public class MediaConverterService(
         FileHelper.FlushToDisk(tmp);
         KeepPermissions(conversion.MediaFile!.Path, tmp);
 
-        var backupFile = conversion.MediaFile!.Path + ".muxbak";
+        conversion.Log("Renaming old file..", logger);
+        // Saved first: nothing between the two renames should be able to fail.
+        await context.SaveChangesAsync(token);
+
+        // Checked as late as possible: an upgrade imported to this path meanwhile must not be thrown away.
+        if (!FileStamp.Of(conversion.MediaFile.Path).IsSameFileAs(source))
+        {
+            throw new Exception("The file was replaced or removed while it was being converted, most likely " +
+                                "by Sonarr or Radarr. It was left as it is; queue it again to convert it.");
+        }
+
+        // Outside the try: a backup that is not from this attempt must never be restored over the file.
+        var backupFile = conversion.MediaFile.Path + ".muxbak";
+        File.Move(conversion.MediaFile.Path, backupFile);
+
         var swapCommitted = false;
         try
         {
-            conversion.Log("Renaming old file..", logger);
-            // Saved first: nothing between the two renames should be able to fail.
-            await context.SaveChangesAsync(token);
-
-            // Checked as late as possible: an upgrade imported to this path meanwhile must not be thrown away.
-            if (!FileStamp.Of(conversion.MediaFile.Path).IsSameFileAs(source))
-            {
-                throw new Exception("The file was replaced or removed while it was being converted, most likely " +
-                                    "by Sonarr or Radarr. It was left as it is; queue it again to convert it.");
-            }
-
-            File.Move(conversion.MediaFile.Path, backupFile);
-
             conversion.Log("Moving new file..", logger);
             await FileHelper.MoveFileAsync(tmp, conversion.MediaFile.Path,
                 i =>

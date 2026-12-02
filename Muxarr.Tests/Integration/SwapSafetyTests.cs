@@ -18,35 +18,30 @@ public class SwapSafetyTests : IntegrationTestBase
         var path = CopyFixture("test_complex.mkv");
         var replacement = CopyFixture("test.mkv", "replacement-source.mkv");
         var replacementHash = FileAssertions.Sha256(replacement);
-
         var conversion = await QueueDroppingASubtitle(path);
 
         // Sonarr imports an upgrade to the same path once the copy has been checked.
-        var replaced = false;
-        void OnChanged(ConverterProgressEvent e)
-        {
-            if (!replaced && e.Conversion.Id == conversion.Id && e.Conversion.GetLogSnapshot().Any(l => l.Message.Contains("Validation of new file is ok!")))
-            {
-                replaced = true;
-                File.Copy(replacement, path, true);
-            }
-        }
+        await RunWithHookBeforeTheSwap(conversion, () => File.Copy(replacement, path, true));
 
-        Fixture.Converter.ConverterStateChanged += OnChanged;
-        try
-        {
-            await Fixture.Converter.RunAsync(CancellationToken.None);
-        }
-        finally
-        {
-            Fixture.Converter.ConverterStateChanged -= OnChanged;
-        }
-
-        Assert.IsTrue(replaced, "the hook never fired");
         var result = await Fixture.AssertStateAsync(conversion.Id, ConversionState.Failed);
         StringAssert.Contains(result.LogText(), "while it was being converted");
         FileAssertions.AssertSha256Equals(path, replacementHash, "the imported file must be left as it is");
         FileAssertions.AssertNoStrayArtifacts(TempDir, Path.GetFileName(path));
+    }
+
+    // A backup left by an earlier swap (its delete failed) used to be restored over the current file.
+    [TestMethod]
+    public async Task LeftoverBackup_IsNotRestoredOverTheFile()
+    {
+        var path = CopyFixture("test_complex.mkv");
+        var hashBefore = FileAssertions.Sha256(path);
+        var older = CopyFixture("test.mkv", "older-version.mkv");
+        var conversion = await QueueDroppingASubtitle(path);
+
+        await RunWithHookBeforeTheSwap(conversion, () => File.Copy(older, path + ".muxbak"));
+
+        await Fixture.AssertStateAsync(conversion.Id, ConversionState.Failed);
+        FileAssertions.AssertSha256Equals(path, hashBefore, "the current file must be left as it is");
     }
 
     [TestMethod]
@@ -108,6 +103,31 @@ public class SwapSafetyTests : IntegrationTestBase
         Assert.IsFalse(done.LogText().Contains("while it was being converted"), done.LogText());
         Assert.AreEqual(ConversionState.Completed, done.State, done.LogText());
         FileAssertions.AssertNoStrayArtifacts(TempDir, Path.GetFileName(path));
+    }
+
+    private async Task RunWithHookBeforeTheSwap(MediaConversion conversion, Action hook)
+    {
+        var fired = false;
+        void OnChanged(ConverterProgressEvent e)
+        {
+            if (!fired && e.Conversion.Id == conversion.Id && e.Conversion.GetLogSnapshot().Any(l => l.Message.Contains("Validation of new file is ok!")))
+            {
+                fired = true;
+                hook();
+            }
+        }
+
+        Fixture.Converter.ConverterStateChanged += OnChanged;
+        try
+        {
+            await Fixture.Converter.RunAsync(CancellationToken.None);
+        }
+        finally
+        {
+            Fixture.Converter.ConverterStateChanged -= OnChanged;
+        }
+
+        Assert.IsTrue(fired, "the hook never fired");
     }
 
     private async Task<MediaConversion> QueueDroppingASubtitle(string path)
