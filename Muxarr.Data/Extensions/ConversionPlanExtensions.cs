@@ -1,4 +1,5 @@
 using Muxarr.Core.Extensions;
+using Muxarr.Core.MkvToolNix;
 using Muxarr.Core.Models;
 using Muxarr.Data.Entities;
 
@@ -36,6 +37,14 @@ public static class ConversionPlanExtensions
 
     private static TrackPlan Delta(TrackSnapshot? source, TrackPlan desired)
     {
+        var newName = desired.Name ?? source?.Name;
+
+        // A flag the file only has in the track name is written for real when the new name drops the word.
+        bool? DiffFlag(bool? current, bool? wanted, Func<string?, bool> inName)
+        {
+            return wanted == true && inName(source?.Name) && !inName(newName) ? true : DiffBool(current, wanted);
+        }
+
         return new TrackPlan
         {
             Index = desired.Index,
@@ -45,10 +54,12 @@ public static class ConversionPlanExtensions
             Name = DiffString(source?.Name, desired.Name),
             LanguageCode = DiffString(source?.LanguageCode, desired.LanguageCode),
             IsDefault = DiffBool(source?.IsDefault, desired.IsDefault),
-            IsForced = DiffBool(source?.IsForced, desired.IsForced),
-            IsHearingImpaired = DiffBool(source?.IsHearingImpaired, desired.IsHearingImpaired),
-            IsVisualImpaired = DiffBool(source?.IsVisualImpaired, desired.IsVisualImpaired),
-            IsCommentary = DiffBool(source?.IsCommentary, desired.IsCommentary),
+            IsForced = DiffFlag(source?.IsForced, desired.IsForced, TrackNameFlags.ContainsForced),
+            IsHearingImpaired = DiffFlag(source?.IsHearingImpaired, desired.IsHearingImpaired,
+                TrackNameFlags.ContainsHearingImpaired),
+            IsVisualImpaired = DiffFlag(source?.IsVisualImpaired, desired.IsVisualImpaired,
+                TrackNameFlags.ContainsVisualImpaired),
+            IsCommentary = DiffFlag(source?.IsCommentary, desired.IsCommentary, TrackNameFlags.ContainsCommentary),
             IsOriginal = DiffBool(source?.IsOriginal, desired.IsOriginal),
             IsDub = DiffBool(source?.IsDub, desired.IsDub)
         };

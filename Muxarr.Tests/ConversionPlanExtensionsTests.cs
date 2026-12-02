@@ -47,6 +47,21 @@ public class ConversionPlanExtensionsTests
         }
     }
 
+    // The scanner reads "Forced" off the name. Rename the track and the file has to say it itself.
+    [TestMethod]
+    public void Delta_FlagOnlyInTheName_IsWrittenWhenTheNameDropsIt()
+    {
+        var source = Sub(1, "English", forced: true, trackName: "English Forced");
+        var snapshot = MakeFile(null, source).Snapshot;
+
+        var renamed = new ConversionPlan { Tracks = [source.ToTargetTrack(false)] };
+        renamed.Tracks[0].Name = "English";
+        var untouched = new ConversionPlan { Tracks = [source.ToTargetTrack(false)] };
+
+        Assert.AreEqual(true, ConversionPlanExtensions.Delta(snapshot, renamed).Tracks[0].IsForced);
+        Assert.IsNull(ConversionPlanExtensions.Delta(snapshot, untouched).Tracks[0].IsForced);
+    }
+
     // HasMetadataChanges (private; reached via CheckHasNonStandardMetadata) must
     // flag every nullable TrackPlan field. Coverage mirrors the Delta test.
     [TestMethod]
