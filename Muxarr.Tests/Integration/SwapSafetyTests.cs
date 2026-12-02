@@ -53,6 +53,7 @@ public class SwapSafetyTests : IntegrationTestBase
         if (OperatingSystem.IsWindows())
         {
             Assert.Inconclusive("Unix permissions only");
+            return;
         }
 
         var path = CopyFixture("test_complex.mkv");
