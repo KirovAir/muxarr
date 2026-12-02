@@ -44,13 +44,16 @@ public class SwapSafetyTests : IntegrationTestBase
 
         Assert.IsTrue(replaced, "the hook never fired");
         var result = await Fixture.AssertStateAsync(conversion.Id, ConversionState.Failed);
-        StringAssert.Contains(result.LogText(), "replaced while it was being converted");
+        StringAssert.Contains(result.LogText(), "while it was being converted");
         FileAssertions.AssertSha256Equals(path, replacementHash, "the imported file must be left as it is");
         FileAssertions.AssertNoStrayArtifacts(TempDir, Path.GetFileName(path));
     }
 
     [TestMethod]
-    public async Task ConvertedFile_KeepsTheOriginalsPermissions()
+    [DataRow(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.GroupWrite |
+             UnixFileMode.OtherRead | UnixFileMode.OtherWrite, DisplayName = "The 0666 of an Unraid share survives")]
+    [DataRow(UnixFileMode.UserRead, DisplayName = "A read-only original takes nothing away from the umask")]
+    public async Task ConvertedFile_KeepsWhatTheOriginalAllowed(UnixFileMode original)
     {
         if (OperatingSystem.IsWindows())
         {
@@ -58,15 +61,17 @@ public class SwapSafetyTests : IntegrationTestBase
         }
 
         var path = CopyFixture("test_complex.mkv");
-        const UnixFileMode shareMode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead |
-                                       UnixFileMode.GroupWrite | UnixFileMode.OtherRead | UnixFileMode.OtherWrite;
-        File.SetUnixFileMode(path, shareMode);
         var conversion = await QueueDroppingASubtitle(path);
+        File.SetUnixFileMode(path, original);
+
+        // What a new file gets under this process's umask, same as the copy the tools write.
+        var plain = Path.Combine(TempDir, "plain");
+        File.WriteAllText(plain, "");
 
         await Fixture.Converter.RunAsync(CancellationToken.None);
 
         await Fixture.AssertStateAsync(conversion.Id, ConversionState.Completed);
-        Assert.AreEqual(shareMode, File.GetUnixFileMode(path));
+        Assert.AreEqual(original | File.GetUnixFileMode(plain), File.GetUnixFileMode(path));
     }
 
     // An in-place mkvpropedit edit that does not stick falls
@@ -100,7 +105,7 @@ public class SwapSafetyTests : IntegrationTestBase
 
         var done = await Fixture.ReloadConversion(conversion.Id);
         StringAssert.Contains(done.LogText(), "Falling through to remux");
-        Assert.IsFalse(done.LogText().Contains("replaced while it was being converted"), done.LogText());
+        Assert.IsFalse(done.LogText().Contains("while it was being converted"), done.LogText());
         Assert.AreEqual(ConversionState.Completed, done.State, done.LogText());
         FileAssertions.AssertNoStrayArtifacts(TempDir, Path.GetFileName(path));
     }

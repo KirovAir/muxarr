@@ -468,9 +468,7 @@ public class MediaConverterService(
         {
             await RunMkvPropEditInPlaceAsync(conversion, delta, context, token);
 
-            // An edit that did not stick falls through to a remux of the file it just
-            // changed. That edited file is the one the copy is made from, so the check
-            // before the swap must compare against it, not mistake the edit for an upgrade.
+            // An edit that did not stick falls through to a remux of the file it just changed.
             if (conversion.State is not (ConversionState.Completed or ConversionState.Failed))
             {
                 source = FileStamp.Of(conversion.MediaFile.Path);
@@ -785,18 +783,9 @@ public class MediaConverterService(
 
         token.ThrowIfCancellationRequested();
 
-        // Sonarr or Radarr may have imported a new file to this path while the copy was made
-        // from the old one. Swapping the copy in would throw the new file away.
-        if (!FileStamp.Of(conversion.MediaFile!.Path).IsSameFileAs(source))
-        {
-            throw new Exception("The file was replaced while it was being converted, most likely by an upgrade " +
-                                "from Sonarr or Radarr. The new file was left as it is; queue it again to convert it.");
-        }
-
-        KeepPermissions(conversion.MediaFile.Path, tmp);
-
         // On the disk before the original's backup can be deleted.
         FileHelper.FlushToDisk(tmp);
+        KeepPermissions(conversion.MediaFile!.Path, tmp);
 
         var backupFile = conversion.MediaFile!.Path + ".muxbak";
         var swapCommitted = false;
@@ -805,6 +794,14 @@ public class MediaConverterService(
             conversion.Log("Renaming old file..", logger);
             // Saved first: nothing between the two renames should be able to fail.
             await context.SaveChangesAsync(token);
+
+            // Checked as late as possible: an upgrade imported to this path meanwhile must not be thrown away.
+            if (!FileStamp.Of(conversion.MediaFile.Path).IsSameFileAs(source))
+            {
+                throw new Exception("The file was replaced or removed while it was being converted, most likely " +
+                                    "by Sonarr or Radarr. It was left as it is; queue it again to convert it.");
+            }
+
             File.Move(conversion.MediaFile.Path, backupFile);
 
             conversion.Log("Moving new file..", logger);
@@ -859,8 +856,7 @@ public class MediaConverterService(
         }
     }
 
-    // The tools write the copy with the container's umask (0644); Unraid shares are usually 0666,
-    // and other users and containers would lose write access to the converted file.
+    // The tools write the copy as 0666 minus the umask. What the original allowed on top of that is added.
     private void KeepPermissions(string original, string copy)
     {
         if (OperatingSystem.IsWindows())
@@ -870,7 +866,7 @@ public class MediaConverterService(
 
         try
         {
-            File.SetUnixFileMode(copy, File.GetUnixFileMode(original));
+            File.SetUnixFileMode(copy, File.GetUnixFileMode(copy) | File.GetUnixFileMode(original));
         }
         catch (Exception ex)
         {
