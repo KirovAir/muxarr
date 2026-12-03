@@ -611,9 +611,27 @@
 
 /* ---- Tooltip (rendered at layout root via TooltipHost) ---- */
 
-.mux-tooltip {
+/* Centres the tooltip on --x. The outer columns give way first, so it stays on screen at the edges. */
+.mux-tooltip-layer {
     position: fixed;
-    transform: translateX(-50%) translateY(-100%);
+    left: 4px;
+    right: 4px;
+    height: 0;
+    display: grid;
+    grid-template-columns:
+        minmax(0, max(0px, calc(2 * var(--x) - 8px - 100%)))
+        minmax(0, 1fr)
+        auto
+        minmax(0, 1fr)
+        minmax(0, max(0px, calc(100% + 8px - 2 * var(--x))));
+    align-items: start;
+    z-index: 999999;
+    pointer-events: none;
+}
+
+.mux-tooltip {
+    grid-column: 3;
+    transform: translateY(-100%);
     background-color: #555;
     color: #fff;
     text-align: center;
@@ -632,7 +650,7 @@
 }
 
 .mux-tooltip-below {
-    transform: translateX(-50%);
+    transform: none;
 }
 
 @keyframes mux-tooltip-in {

@@ -267,6 +267,7 @@
 
     // Basic filter
     [Filter] private string _fileFilter = "";
+    private bool? _ignoredView;
 
     private string FileFilter
     {
@@ -514,6 +515,15 @@
 
     protected override async Task UpdateListCore()
     {
+        // "Ignore" becomes "Stop ignoring" in the Ignored filter, so ticks do not carry over.
+        var ignoredView = FileFilter == "ignored";
+        if (_ignoredView is { } before && before != ignoredView)
+        {
+            SelectedIds.Clear();
+        }
+
+        _ignoredView = ignoredView;
+
         await using var context = await ContextFactory.CreateDbContextAsync();
         var query = ApplyFilters(context.MediaFiles.AsQueryable());
 

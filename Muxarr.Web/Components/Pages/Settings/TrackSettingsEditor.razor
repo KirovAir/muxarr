@@ -17,7 +17,7 @@
                 <small class="form-text text-muted">
                     Drag to set priority. Click <i class="bi bi-arrow-return-right"></i> to keep a language only when
                     the one above it is missing, or <i class="bi bi-gear"></i> for per-language settings like track
-                    limits. This order is used by the default track and track order options below.
+                    limits.
                 </small>
             </div>
 
@@ -26,8 +26,8 @@
                                @bind-Value="Settings.RemoveCommentary"/>
                 <label class="form-check-label" for="@($"removeCommentary{TrackTypeLabel}")">Remove
                     commentary @(TrackTypeLabel.ToLower()) tracks</label>
-                <small class="form-text text-muted d-block">Removes commentary @(TrackTypeLabel.ToLower()) tracks. Keeps
-                    them if they're the only option for that language.</small>
+                <small class="form-text text-muted d-block">Keeps them if they're the only option for that
+                    language.</small>
             </div>
 
             <div class="mb-3 form-check form-switch">
@@ -37,14 +37,12 @@
                     @(IsAudio ? "audio description tracks" : "SDH subtitle tracks")</label>
                 <small class="form-text text-muted d-block">@if (IsAudio)
                     {
-                        <text>Removes audio-description tracks for blind and low-vision viewers. Keeps them if they're
-                            the only option.</text>
+                        <text>For blind and low-vision viewers. Keeps them if they're the only option.</text>
                     }
                     else
                     {
-                        <text>Removes subtitles for deaf and hard-of-hearing viewers (SDH and closed captions). Keeps
-                            them if they're the only option. A forced subtitle doesn't count as an alternative; it only
-                            covers foreign dialogue.</text>
+                        <text>For deaf and hard-of-hearing viewers (SDH and closed captions). Keeps them if they're
+                            the only option.</text>
                     }</small>
             </div>
 
@@ -53,10 +51,9 @@
                                @bind-Value="Settings.AssumeUndeterminedIsOriginal"/>
                 <label class="form-check-label" for="@($"assumeUnd{TrackTypeLabel}")">Assume undetermined language is
                     original language</label>
-                <small class="form-text text-muted d-block">When a file has exactly
-                    one @(TrackTypeLabel.ToLower()) track with no language set, this treats it as the original language
-                    detected by Sonarr/Radarr. Does not apply when there are multiple tracks. Alternatively, add
-                    "Undetermined" to the allowed languages above to always keep unlabeled tracks.</small>
+                <small class="form-text text-muted d-block">When a file's
+                    only @(TrackTypeLabel.ToLower()) track has no language set, it is treated as the original language
+                    from Sonarr/Radarr.</small>
             </div>
 
             <div class="mb-3 form-check form-switch">
@@ -66,14 +63,11 @@
                     @(TrackTypeLabel.ToLower()) codecs</label>
                 <small class="form-text text-muted d-block">@if (IsAudio)
                     {
-                        <text>Removes audio tracks that match specific codecs during conversion, regardless of
-                            language. Useful when your player can't decode a format like TrueHD or DTS-HD, or to
-                            settle a tie between two lossless tracks.</text>
+                        <text>Useful when your player can't decode a format like TrueHD or DTS-HD.</text>
                     }
                     else
                     {
-                        <text>Removes subtitle tracks that match specific codecs during conversion. Useful for dropping
-                            image-based formats like PGS or VobSub.</text>
+                        <text>Useful for dropping image-based formats like PGS or VobSub.</text>
                     }</small>
             </div>
 
@@ -204,8 +198,13 @@
             <div class="option-label text-muted small mb-1">Default template</div>
             <InputText id="@($"trackNameTemplate{TrackTypeLabel}")" class="form-control form-control-sm"
                        @bind-Value="Settings.TrackNameTemplate"/>
+            <a class="text-decoration-none small" data-bs-toggle="collapse"
+               href="#@($"placeholders{TrackTypeLabel}")" role="button">
+                <i class="bi bi-braces me-1"></i>Placeholders
+            </a>
+            <div class="collapse" id="@($"placeholders{TrackTypeLabel}")">
             <small class="form-text text-muted d-block">
-                Placeholders: <code>{language}</code>, <code>{lang}</code>, <code>{code}</code>,
+                <code>{language}</code>, <code>{lang}</code>, <code>{code}</code>,
                 <code>{nativelanguage}</code>, <code>{variant}</code>,
                 <code>{codec}</code>,
                 @if (IsAudio)
@@ -219,6 +218,7 @@
                 <code>{code}</code> is the language code (FR-CA), <code>{variant}</code> the regional marker (VFQ).
                 Leave empty to clear all track names.
             </small>
+            </div>
 
             @if (HasClearWarning)
             {

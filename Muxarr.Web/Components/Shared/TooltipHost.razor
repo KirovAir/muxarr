@@ -3,9 +3,9 @@
 
 @if (Tooltip.IsVisible)
 {
-    <div class="mux-tooltip @(Tooltip.Flipped ? "mux-tooltip-below" : "")"
-         style="left: @(Tooltip.X.ToString("F0"))px; top: @(Tooltip.Y.ToString("F0"))px;">
-        @Tooltip.Text
+    <div class="mux-tooltip-layer"
+         style="--x: @(Tooltip.X.ToString("F0"))px; top: @(Tooltip.Y.ToString("F0"))px;">
+        <div class="mux-tooltip @(Tooltip.Flipped ? "mux-tooltip-below" : "")">@Tooltip.Text</div>
     </div>
 }
 
