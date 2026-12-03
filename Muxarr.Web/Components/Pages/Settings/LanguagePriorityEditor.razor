@@ -26,7 +26,7 @@
             @if (isOriginal)
             {
                 <ToolTip
-                    Tip="Matches the language a movie or show was originally made in. Works like a wildcard - automatically picks the right language per file using data from Sonarr/Radarr. A file whose original language is not known yet keeps every language.">
+                    Tip="Matches the language a movie or show was originally made in. Works like a wildcard - automatically picks the right language per file using data from Sonarr/Radarr.">
                     <i class="bi bi-film lpe-original-icon"></i>
                 </ToolTip>
                 <span class="lpe-lang-name">Original Language</span>
@@ -146,7 +146,7 @@
         @if (!HasOriginalLanguage)
         {
             <ToolTip
-                Tip="Matches the language a movie or show was originally made in. Works like a wildcard - automatically picks the right language per file using data from Sonarr/Radarr. A file whose original language is not known yet keeps every language.">
+                Tip="Matches the language a movie or show was originally made in. Works like a wildcard - automatically picks the right language per file using data from Sonarr/Radarr.">
                 <button type="button" class="btn btn-link btn-sm text-muted p-0" @onclick="AddOriginalLanguage">
                     <i class="bi bi-film me-1"></i>Add original language
                 </button>

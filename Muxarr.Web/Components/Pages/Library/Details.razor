@@ -73,7 +73,7 @@
                 <i class="bi bi-search me-2"></i>Analyze File
             </button>
             <button class="btn btn-outline-secondary" @onclick="ToggleIgnored"
-                    title="@(File.IsIgnored ? "Check this file against its profile again" : "Leave this file as it is: never flagged, never queued automatically")">
+                    title="@(File.IsIgnored ? "Check this file against its profile again" : "Muxarr leaves this file alone and does not queue it by itself")">
                 <i class="bi @(File.IsIgnored ? "bi-eye" : "bi-eye-slash") me-2"></i>@(File.IsIgnored ? "Stop Ignoring" : "Ignore File")
             </button>
         </div>
@@ -116,8 +116,8 @@
                             @if (!File.Profile.AppliesTo(File.OriginalLanguage))
                             {
                                 <span>-</span>
-                                <small class="text-muted d-block">Every profile on this folder is for other original
-                                    languages, so nothing happens to this file unless you queue it here.</small>
+                                <small class="text-muted d-block">No profile on this folder is for this original
+                                    language.</small>
                             }
                             else
                             {

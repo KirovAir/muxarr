@@ -77,32 +77,6 @@
                             <small class="form-text text-muted">Directories to scan for media files using this
                                 profile.</small>
                         </div>
-                        <div class="mb-3">
-                            <label class="form-label">Only for these original languages</label>
-                            <div class="d-flex flex-wrap align-items-center gap-2">
-                                @foreach (var language in _profile.OriginalLanguages)
-                                {
-                                    <span class="badge text-bg-info d-inline-flex align-items-center gap-1">
-                                        @language
-                                        <button type="button" class="btn-close btn-close-white" style="font-size: .6em"
-                                                aria-label="Remove @language"
-                                                @onclick="() => _profile.OriginalLanguages.Remove(language)"></button>
-                                    </span>
-                                }
-                                <div style="min-width: 14rem">
-                                    <AutoComplete TItem="IsoLanguage"
-                                                  SearchInput="@_originalLanguageSearch"
-                                                  OnSearchInput="SearchOriginalLanguage"
-                                                  OnSelectItem="AddOriginalLanguage">
-                                        <ListTemplate Context="item">@item.DisplayName</ListTemplate>
-                                    </AutoComplete>
-                                </div>
-                            </div>
-                            <small class="form-text text-muted">Empty means every file. With a language here the
-                                profile only handles films and shows made in that language, and it goes before a
-                                profile without one on the same directory. Sonarr or Radarr has to know the
-                                file.</small>
-                        </div>
                         <div class="mb-3 form-check form-switch">
                             <InputCheckbox id="skipHardlinked" class="form-check-input"
                                            @bind-Value="_profile.SkipHardlinkedFiles"/>
@@ -125,6 +99,24 @@
                             <small class="form-text text-muted d-block">Remove chapter markers from the file during
                                 conversion.</small>
                         </div>
+                        <div class="mb-3 form-check form-switch">
+                            <InputCheckbox id="limitOriginalLanguages" class="form-check-input"
+                                           @bind-Value="_limitOriginalLanguages"/>
+                            <label class="form-check-label" for="limitOriginalLanguages">Only for certain original
+                                languages</label>
+                            <small class="form-text text-muted d-block">Only handle films and shows made in the
+                                languages you pick, so profiles can share a folder. Needs Sonarr or Radarr.</small>
+                        </div>
+                        @if (_limitOriginalLanguages)
+                        {
+                            <div class="mb-3 ms-4">
+                                <TagSelector TItem="string" SelectedItems="_profile.OriginalLanguages"
+                                             OnSearchInput="SearchOriginalLanguage">
+                                    <TagTemplate Context="language">@language</TagTemplate>
+                                    <ListTemplate Context="language">@language</ListTemplate>
+                                </TagSelector>
+                            </div>
+                        }
                     }
                     else if (_tab == "video")
                     {
@@ -193,7 +185,7 @@
 
     private Profile? _profile;
     private string _tab = "general";
-    private string _originalLanguageSearch = string.Empty;
+    private bool _limitOriginalLanguages;
     private bool _saving;
     private bool IsNew => Id == 0;
 
@@ -212,23 +204,15 @@
         await using var context = await ContextFactory.CreateDbContextAsync();
         var original = await context.Profiles.FirstOrDefaultAsync(p => p.Id == Id);
         _profile = original?.Clone();
+        _limitOriginalLanguages = _profile?.OriginalLanguages.Count > 0;
     }
 
     // Sonarr and Radarr only report the plain language, so a regional variant could never match.
-    private Task<List<IsoLanguage>> SearchOriginalLanguage(string input)
+    private Task<List<string>> SearchOriginalLanguage(string input)
     {
         return Task.FromResult(IsoLanguage.Search(input)
             .Where(l => !l.IsVariant && l.Name != IsoLanguage.OriginalLanguageName)
-            .Take(10).ToList());
-    }
-
-    private void AddOriginalLanguage(IsoLanguage language)
-    {
-        _originalLanguageSearch = string.Empty;
-        if (!_profile!.OriginalLanguages.Contains(language.Name))
-        {
-            _profile.OriginalLanguages.Add(language.Name);
-        }
+            .Select(l => l.Name).Take(10).ToList());
     }
 
     private async Task Save()
@@ -253,6 +237,10 @@
         try
         {
             _profile.Directories = _profile.Directories.Where(x => !string.IsNullOrEmpty(x)).ToList();
+            if (!_limitOriginalLanguages)
+            {
+                _profile.OriginalLanguages.Clear();
+            }
 
             await using var context = await ContextFactory.CreateDbContextAsync();
 

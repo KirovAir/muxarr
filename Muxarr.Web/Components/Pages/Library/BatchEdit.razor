@@ -32,7 +32,7 @@
     {
         <p class="mb-3 text-body-secondary">
             Rows are track positions, so <strong>1</strong> under Audio is the first audio track of every one of
-            these @_files.Count files. Only the fields you change are written, and a removed track is gone from every file its row matches.
+            these @_files.Count files. Only the fields you change are written.
         </p>
 
         <div class="row g-4">
@@ -47,13 +47,13 @@
                             <thead>
                             <tr>
                                 <th style="width: 35px;">#</th>
+                                <th style="width: 40px;"></th>
                                 <th>Language</th>
                                 <th>Format</th>
                                 <th>Apply To</th>
                                 <th>Set Language</th>
                                 <th>Track Name</th>
                                 <th>Flags</th>
-                                <th style="width: 40px;"></th>
                             </tr>
                             </thead>
                             <tbody>
@@ -74,7 +74,7 @@
                                     </tr>
                                 }
 
-                                <tr class="@(edit.Remove ? "table-danger" : null)">
+                                <tr class="@(edit.Remove ? "opacity-50" : null)">
                                     <td class="mux-cell-inline">
                                         @(slot.Slot.Ordinal + 1)
                                         @if (slot.FileCount < _files.Count)
@@ -83,6 +83,13 @@
                                                 <div class="text-muted small">@slot.FileCount/@_files.Count</div>
                                             </ToolTip>
                                         }
+                                    </td>
+                                    <td class="mux-cell-inline">
+                                        <input type="checkbox"
+                                               class="form-check-input"
+                                               checked="@(!edit.Remove)"
+                                               disabled="@isVideo"
+                                               @onchange="() => Set(edit, e => e.Remove = !e.Remove)"/>
                                     </td>
                                     <td class="mux-cell-inline">
                                         @if (isVideo)
@@ -125,7 +132,7 @@
                                     <td data-label="Apply to">
                                         @if (!isVideo)
                                         {
-                                            <select class="form-select form-select-sm" value="@edit.OnlyWhereLanguage"
+                                            <select class="form-select form-select-sm" style="min-width: 6.5rem;" value="@edit.OnlyWhereLanguage"
                                                     @onchange="e => OnScopeChanged(edit, e.Value?.ToString())">
                                                 <option value="">All files</option>
                                                 @foreach (var lang in slot.Languages)
@@ -191,18 +198,6 @@
                                                             Value="edit.IsDub"
                                                             ValueChanged="v => Set(edit, e => e.IsDub = v)"/>
                                             </div>
-                                        }
-                                    </td>
-                                    <td>
-                                        @if (!isVideo)
-                                        {
-                                            <ToolTip Tip="Remove this track from every file this row matches">
-                                                <button type="button"
-                                                        class="btn btn-sm @(edit.Remove ? "btn-danger" : "btn-outline-secondary")"
-                                                        @onclick="() => Set(edit, e => e.Remove = !e.Remove)">
-                                                    <i class="bi bi-trash"></i>
-                                                </button>
-                                            </ToolTip>
                                         }
                                     </td>
                                 </tr>

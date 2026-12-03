@@ -48,35 +48,6 @@
                     }</small>
             </div>
 
-            @if (!IsAudio)
-            {
-                <div class="mb-3">
-                    <label class="form-label mb-1" for="subtitleCoverage">Subtitle types</label>
-                    <select id="subtitleCoverage" class="form-select form-select-sm" style="max-width: 320px;"
-                            value="@Settings.Coverage"
-                            @onchange="e => Settings.Coverage = Enum.Parse<SubtitleCoverage>(e.Value?.ToString() ?? nameof(SubtitleCoverage.Both))">
-                        <option value="@nameof(SubtitleCoverage.Both)">Full and forced</option>
-                        <option value="@nameof(SubtitleCoverage.FullOnly)">Full only</option>
-                        <option value="@nameof(SubtitleCoverage.ForcedOnly)">Forced only</option>
-                    </select>
-                    <small class="form-text text-muted d-block">
-                        @switch (Settings.Coverage)
-                        {
-                            case SubtitleCoverage.FullOnly:
-                                <text>Forced subtitles are removed, also when they are all a language has.</text>
-                                break;
-                            case SubtitleCoverage.ForcedOnly:
-                                <text>Only forced subtitles stay, the ones for foreign dialogue and signs. A language
-                                    without one keeps no subtitles.</text>
-                                break;
-                            default:
-                                <text>Full subtitles and forced ones (foreign dialogue and signs) are both kept.</text>
-                                break;
-                        }
-                    </small>
-                </div>
-            }
-
             <div class="mb-3 form-check form-switch">
                 <InputCheckbox id="@($"assumeUnd{TrackTypeLabel}")" class="form-check-input"
                                @bind-Value="Settings.AssumeUndeterminedIsOriginal"/>
@@ -84,8 +55,7 @@
                     original language</label>
                 <small class="form-text text-muted d-block">When a file has exactly
                     one @(TrackTypeLabel.ToLower()) track with no language set, this treats it as the original language
-                    detected by Sonarr/Radarr. With more tracks, the ones with no language set are kept as they are when
-                    nothing else is in the original language. Alternatively, add
+                    detected by Sonarr/Radarr. Does not apply when there are multiple tracks. Alternatively, add
                     "Undetermined" to the allowed languages above to always keep unlabeled tracks.</small>
             </div>
 
@@ -120,6 +90,35 @@
                         <CodecSelector SelectedItems="Settings.ExcludedCodecs"
                                        Values="SubtitleCodecExtensions.SelectableValues"/>
                     }
+                </div>
+            }
+
+            @if (!IsAudio)
+            {
+                <div class="mb-3">
+                    <label class="form-label mb-1" for="subtitleCoverage">Subtitle types</label>
+                    <select id="subtitleCoverage" class="form-select form-select-sm" style="max-width: 320px;"
+                            value="@Settings.Coverage"
+                            @onchange="e => Settings.Coverage = Enum.Parse<SubtitleCoverage>(e.Value?.ToString() ?? nameof(SubtitleCoverage.Both))">
+                        <option value="@nameof(SubtitleCoverage.Both)">Full and forced</option>
+                        <option value="@nameof(SubtitleCoverage.FullOnly)">Full only</option>
+                        <option value="@nameof(SubtitleCoverage.ForcedOnly)">Forced only</option>
+                    </select>
+                    <small class="form-text text-muted d-block">
+                        @switch (Settings.Coverage)
+                        {
+                            case SubtitleCoverage.FullOnly:
+                                <text>Forced subtitles are removed, even when a language has nothing else.</text>
+                                break;
+                            case SubtitleCoverage.ForcedOnly:
+                                <text>Only forced subtitles (foreign dialogue and signs) are kept. A language without
+                                    one keeps none.</text>
+                                break;
+                            default:
+                                <text>Full subtitles and forced ones (foreign dialogue and signs) are both kept.</text>
+                                break;
+                        }
+                    </small>
                 </div>
             }
         </div>

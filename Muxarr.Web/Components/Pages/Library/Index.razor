@@ -68,7 +68,7 @@
             <div class="col-auto">
                 <button @onclick="IgnoreSelected" class="btn btn-outline-secondary btn-sm" type="button"
                         disabled="@_isQueueing"
-                        title="@(FileFilter == "ignored" ? "Check these files against their profile again" : "Leave these files as they are: never flagged, never queued automatically")">
+                        title="@(FileFilter == "ignored" ? "Check these files against their profile again" : "Muxarr leaves these files alone and does not queue them by itself")">
                     <i class="bi bi-eye-slash me-1"></i>@(FileFilter == "ignored" ? "Stop ignoring" : "Ignore") @SelectedIds.Count
                 </button>
             </div>

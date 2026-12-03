@@ -1,5 +1,4 @@
-<p class="text-muted mb-4">Subtitle tools like Bazarr save subtitles as separate .srt files next to the video.
-    Choose what Muxarr does with them.</p>
+<p class="text-muted mb-4">What to do with subtitle files next to a video, like the .srt files Bazarr saves.</p>
 
 @foreach (var (location, title, text) in Options)
 {
@@ -11,34 +10,30 @@
             <span class="fw-semibold d-block">@title</span>
             <small class="text-muted">@text</small>
         </label>
+        @if (Settings.Location == location && location != SubtitleLocation.WhereTheyAre)
+        {
+            <div class="form-check form-switch mt-2">
+                <InputCheckbox id="deleteMovedSubtitleFiles" class="form-check-input" @bind-Value="Settings.DeleteMovedSubtitleFiles"/>
+                <label class="form-check-label" for="deleteMovedSubtitleFiles">
+                    @(location == SubtitleLocation.InsideFile ? "Delete the file once it is in the video" : "Replace a file that has the same name")
+                </label>
+                <small class="form-text text-muted d-block">
+                    @(location == SubtitleLocation.InsideFile
+                        ? "Off: the file stays next to the video."
+                        : "Off: the new file gets a number instead, like Movie.1.en.srt.")
+                </small>
+            </div>
+        }
     </div>
 }
-
-@if (Settings.Location != SubtitleLocation.WhereTheyAre)
-{
-    <div class="ms-4 mt-4 form-check form-switch">
-        <InputCheckbox id="deleteMovedSubtitleFiles" class="form-check-input" @bind-Value="Settings.DeleteMovedSubtitleFiles"/>
-        <label class="form-check-label" for="deleteMovedSubtitleFiles">
-            @(Settings.Location == SubtitleLocation.InsideFile ? "Delete the file once it is in the video" : "Replace a file that has the same name")
-        </label>
-        <small class="form-text text-muted d-block">
-            @(Settings.Location == SubtitleLocation.InsideFile
-                ? "Off: the file stays next to the video."
-                : "Off: the new file gets a number instead, like Movie.1.en.srt.")
-        </small>
-    </div>
-}
-
-<p class="text-muted small mt-4 mb-0">Image subtitles such as PGS and VobSub always stay inside the video. A file Muxarr
-    removes is kept in its own bin for 30 days.</p>
 
 @code {
     [Parameter] [EditorRequired] public required TrackSettings Settings { get; set; }
 
     private static readonly (SubtitleLocation, string, string)[] Options =
     [
-        (SubtitleLocation.WhereTheyAre, "Leave them", "Files stay where they are. Muxarr shows them, nothing moves."),
-        (SubtitleLocation.InsideFile, "Merge into the video", "A file in a language you keep is added to the video as a subtitle track. MKV only."),
-        (SubtitleLocation.NextToFile, "Save as files", "Subtitles inside the video are written to files next to it and removed from the video. Players and Bazarr then see each language once.")
+        (SubtitleLocation.WhereTheyAre, "Leave them", "Files stay where they are."),
+        (SubtitleLocation.InsideFile, "Merge into the video", "Files in a language you keep become subtitle tracks in the video. MKV only."),
+        (SubtitleLocation.NextToFile, "Save as files", "Text subtitles inside the video are written to files next to it and taken out of the video.")
     ];
 }
