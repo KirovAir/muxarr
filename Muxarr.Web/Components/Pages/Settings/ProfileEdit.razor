@@ -77,6 +77,32 @@
                             <small class="form-text text-muted">Directories to scan for media files using this
                                 profile.</small>
                         </div>
+                        <div class="mb-3">
+                            <label class="form-label">Only for these original languages</label>
+                            <div class="d-flex flex-wrap align-items-center gap-2">
+                                @foreach (var language in _profile.OriginalLanguages)
+                                {
+                                    <span class="badge text-bg-info d-inline-flex align-items-center gap-1">
+                                        @language
+                                        <button type="button" class="btn-close btn-close-white" style="font-size: .6em"
+                                                aria-label="Remove @language"
+                                                @onclick="() => _profile.OriginalLanguages.Remove(language)"></button>
+                                    </span>
+                                }
+                                <div style="min-width: 14rem">
+                                    <AutoComplete TItem="IsoLanguage"
+                                                  SearchInput="@_originalLanguageSearch"
+                                                  OnSearchInput="SearchOriginalLanguage"
+                                                  OnSelectItem="AddOriginalLanguage">
+                                        <ListTemplate Context="item">@item.DisplayName</ListTemplate>
+                                    </AutoComplete>
+                                </div>
+                            </div>
+                            <small class="form-text text-muted">Empty means every file. With a language here the
+                                profile only handles films and shows made in that language, and it goes before a
+                                profile without one on the same directory. Sonarr or Radarr has to know the
+                                file.</small>
+                        </div>
                         <div class="mb-3 form-check form-switch">
                             <InputCheckbox id="skipHardlinked" class="form-check-input"
                                            @bind-Value="_profile.SkipHardlinkedFiles"/>
@@ -167,6 +193,7 @@
 
     private Profile? _profile;
     private string _tab = "general";
+    private string _originalLanguageSearch = string.Empty;
     private bool _saving;
     private bool IsNew => Id == 0;
 
@@ -185,6 +212,23 @@
         await using var context = await ContextFactory.CreateDbContextAsync();
         var original = await context.Profiles.FirstOrDefaultAsync(p => p.Id == Id);
         _profile = original?.Clone();
+    }
+
+    // Sonarr and Radarr only report the plain language, so a regional variant could never match.
+    private Task<List<IsoLanguage>> SearchOriginalLanguage(string input)
+    {
+        return Task.FromResult(IsoLanguage.Search(input)
+            .Where(l => !l.IsVariant && l.Name != IsoLanguage.OriginalLanguageName)
+            .Take(10).ToList());
+    }
+
+    private void AddOriginalLanguage(IsoLanguage language)
+    {
+        _originalLanguageSearch = string.Empty;
+        if (!_profile!.OriginalLanguages.Contains(language.Name))
+        {
+            _profile.OriginalLanguages.Add(language.Name);
+        }
     }
 
     private async Task Save()
@@ -221,6 +265,7 @@
                 var existing = await context.Profiles.FirstAsync(x => x.Id == _profile.Id);
                 existing.Name = _profile.Name;
                 existing.Directories = _profile.Directories;
+                existing.OriginalLanguages = _profile.OriginalLanguages;
                 existing.ClearVideoTrackNames = _profile.ClearVideoTrackNames;
                 existing.ClearFileTitle = _profile.ClearFileTitle;
                 existing.RemoveChapters = _profile.RemoveChapters;

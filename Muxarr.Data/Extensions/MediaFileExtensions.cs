@@ -380,7 +380,7 @@ public static class MediaFileExtensions
     // Base-language comparison for checks against the arr-synced original language.
     // The arrs only ever report the plain language, so a refined "French (France)"
     // track must still count as the original audio of a French movie.
-    private static bool SameBaseLanguage(string? a, string? b)
+    internal static bool SameBaseLanguage(string? a, string? b)
     {
         if (string.IsNullOrEmpty(a) || string.IsNullOrEmpty(b))
         {

@@ -101,7 +101,9 @@ public class WebhookService(
             using var scope = serviceScopeFactory.CreateScope();
             var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var profiles = await context.Profiles.ToListAsync(token);
-            var profile = profiles.GetBestCandidate(item.FilePath);
+            // Any profile on the directory will do to scan with, the scan settles on the one for the original language.
+            var profile = profiles.GetBestCandidate(item.FilePath, item.OriginalLanguage)
+                          ?? profiles.FirstOrDefault(x => x.Covers(item.FilePath));
 
             if (profile == null)
             {

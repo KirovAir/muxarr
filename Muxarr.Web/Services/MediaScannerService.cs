@@ -196,6 +196,7 @@ public class MediaScannerService(
 
         using var scope = ServiceScopeFactory.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var profiles = await context.Profiles.AsNoTracking().OrderBy(x => x.Id).ToListAsync(token);
         var scanned = 0;
 
         foreach (var file in Directory.EnumerateFiles(directory, "*.*", SearchOption.AllDirectories))
@@ -210,7 +211,7 @@ public class MediaScannerService(
                 continue;
             }
 
-            await ScanFileCore(file, forceRescan, profile, context, discovered: discovered).ConfigureAwait(false);
+            await ScanFileCore(file, forceRescan, profile, profiles, context, discovered: discovered).ConfigureAwait(false);
             scanned++;
 
             // Update file list.
@@ -269,7 +270,8 @@ public class MediaScannerService(
         {
             using var scope = ServiceScopeFactory.CreateScope();
             var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            await ScanFileCore(filePath, forceRescan, profile, context, webhookTitle, webhookOriginalLanguage);
+            var profiles = await context.Profiles.AsNoTracking().OrderBy(x => x.Id).ToListAsync();
+            await ScanFileCore(filePath, forceRescan, profile, profiles, context, webhookTitle, webhookOriginalLanguage);
         }
         finally
         {
@@ -277,7 +279,7 @@ public class MediaScannerService(
         }
     }
 
-    private async Task ScanFileCore(string filePath, bool forceRescan, Profile profile,
+    private async Task ScanFileCore(string filePath, bool forceRescan, Profile profile, List<Profile> profiles,
         AppDbContext context, string? webhookTitle = null, string? webhookOriginalLanguage = null,
         List<int>? discovered = null)
     {
@@ -287,6 +289,14 @@ public class MediaScannerService(
         {
             logger.LogWarning("Skipping scan; file not found on disk: {Path}", filePath);
             return;
+        }
+
+        // On a folder shared by profiles per original language, the file's own profile decides what happens to it.
+        if (profiles.Any(x => x.OriginalLanguages.Count > 0 && x.Covers(filePath)))
+        {
+            var language = await OriginalLanguageAfterScan(filePath, forceRescan, context, webhookOriginalLanguage);
+            // A file none of them is for is parked on the first one, where it gets no flags.
+            profile = profiles.GetBestCandidate(filePath, language) ?? profiles.First(x => x.Covers(filePath));
         }
 
         var isHardlinked = HardLinkHelper.IsHardlinked(filePath);
@@ -352,6 +362,25 @@ public class MediaScannerService(
         }
     }
 
+    // The original language ScanMediaFile is about to store for this file.
+    private static async Task<string?> OriginalLanguageAfterScan(string path, bool forceRescan, AppDbContext context,
+        string? webhookOriginalLanguage)
+    {
+        var stored = await context.MediaFiles.AsNoTracking().FirstOrDefaultAsync(x => x.Path == path);
+        if (stored != null && !forceRescan && !stored.NeedsArrProbe())
+        {
+            return stored.OriginalLanguage;
+        }
+
+        var info = context.MediaInfos.FindByFilePath(path);
+        if (info != null)
+        {
+            return info.OriginalLanguage;
+        }
+
+        return string.IsNullOrEmpty(webhookOriginalLanguage) ? stored?.OriginalLanguage : webhookOriginalLanguage;
+    }
+
     public async Task SetIgnored(IReadOnlyCollection<int> fileIds, bool ignored, AppDbContext context)
     {
         var files = await context.MediaFiles.WithTracksAndProfile().WhereIdsAsync(fileIds);
@@ -380,7 +409,8 @@ public class MediaScannerService(
     private static void ApplyProfileFlags(MediaFile file, Profile? profile)
     {
         // An ignored file never asks for work, so no filter, count or automatic queue picks it up.
-        if (file.IsIgnored)
+        // Neither does one whose original language its profile is not for.
+        if (file.IsIgnored || profile?.AppliesTo(file.OriginalLanguage) == false)
         {
             file.HasRedundantTracks = false;
             file.HasNonStandardMetadata = false;

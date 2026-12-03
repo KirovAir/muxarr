@@ -226,11 +226,19 @@ public class MediaConverterService(
             return false;
         }
 
-        var profile = profileOverride ?? media.Profile ?? context.Profiles.ToList().GetBestCandidate(media.Path);
+        var profile = profileOverride ?? media.Profile
+            ?? context.Profiles.ToList().GetBestCandidate(media.Path, media.OriginalLanguage);
 
         if (profile == null)
         {
             logger.LogWarning("Could not find a valid profile for {Path}", media.Path);
+            return false;
+        }
+
+        // Picking a profile by hand on the file's page still goes through.
+        if (profileOverride == null && !profile.AppliesTo(media.OriginalLanguage))
+        {
+            logger.LogInformation("Profile {Profile} is not for the original language of {Path}", profile.Name, media.Path);
             return false;
         }
 
@@ -255,7 +263,8 @@ public class MediaConverterService(
             State = ConversionState.New,
             Name = media.GetName(),
             // The worker plans again from the file's own profile, so a plan from another one is kept as it is.
-            IsCustomConversion = profileOverride != null && profileOverride.Id != media.ProfileId
+            IsCustomConversion = profileOverride != null
+                                 && (profileOverride.Id != media.ProfileId || !profileOverride.AppliesTo(media.OriginalLanguage))
         };
         context.Add(convert);
         await context.SaveChangesAsync();
@@ -347,7 +356,7 @@ public class MediaConverterService(
             return QueueResult.NotInLibrary;
         }
 
-        var profile = media.Profile ?? profiles.GetBestCandidate(media.Path);
+        var profile = media.Profile ?? profiles.GetBestCandidate(media.Path, media.OriginalLanguage);
         if (profile is { SkipHardlinkedFiles: true } && HardLinkHelper.IsHardlinked(media.Path))
         {
             logger.LogInformation("Skipping hardlinked file: {Path}", media.Path);
@@ -418,7 +427,15 @@ public class MediaConverterService(
             conversion.Log("Warning: source file has a ffprobe scan warning. Conversion might fail.", logger);
         }
 
-        if (!conversion.IsCustomConversion)
+        // A profile that was limited to other original languages after queueing leaves the file as it is.
+        var notForThisFile = !conversion.IsCustomConversion
+                             && conversion.MediaFile.Profile?.AppliesTo(conversion.MediaFile.OriginalLanguage) == false;
+
+        if (notForThisFile)
+        {
+            conversion.ConversionPlan = conversion.MediaFile.BuildTargetFromProfile(null);
+        }
+        else if (!conversion.IsCustomConversion)
         {
             conversion.ConversionPlan = conversion.MediaFile.BuildTargetFromProfile(conversion.MediaFile.Profile);
             foreach (var line in conversion.MediaFile.DescribeRemovals(conversion.MediaFile.Profile))
@@ -485,10 +502,12 @@ public class MediaConverterService(
         var result = ConversionPlanner.Plan(conversion.BeforeSnapshot!, conversion.ConversionPlan);
         var delta = result.Delta;
 
-        if (result.Strategy == ConversionPlanner.ConversionStrategy.Skip)
+        if (notForThisFile || result.Strategy == ConversionPlanner.ConversionStrategy.Skip)
         {
             conversion.StartedDate ??= DateTime.UtcNow;
-            conversion.Log("File already optimized, skipping.", logger);
+            conversion.Log(notForThisFile
+                ? $"Profile {conversion.MediaFile.Profile!.Name} is not for this file's original language, skipping."
+                : "File already optimized, skipping.", logger);
             conversion.SizeAfter = conversion.SizeBefore;
             conversion.AfterSnapshot = conversion.MediaFile.Snapshot;
             conversion.SizeDifference = 0;

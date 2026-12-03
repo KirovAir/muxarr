@@ -5,10 +5,27 @@ namespace Muxarr.Data.Extensions;
 
 public static class ProfileExtensions
 {
-    public static Profile? GetBestCandidate(this IEnumerable<Profile> list, string path)
+    // A profile for this original language goes before one that takes every file.
+    public static Profile? GetBestCandidate(this IEnumerable<Profile> list, string path, string? originalLanguage)
     {
-        return list.FirstOrDefault(x =>
-            x.Directories.Any(y => path.StartsWith(y, StringComparison.InvariantCultureIgnoreCase)));
+        return list
+            .Where(x => x.Covers(path) && x.AppliesTo(originalLanguage))
+            .OrderByDescending(x => x.OriginalLanguages.Count > 0)
+            .FirstOrDefault();
+    }
+
+    // "/media/Movies" does not hold a file in "/media/Movies4K".
+    public static bool Covers(this Profile profile, string path)
+    {
+        char[] separators = [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar];
+        return profile.Directories.Select(x => x.TrimEnd(separators)).Any(x => separators.Any(s =>
+            path.StartsWith(x + s, StringComparison.InvariantCultureIgnoreCase)));
+    }
+
+    public static bool AppliesTo(this Profile profile, string? originalLanguage)
+    {
+        return profile.OriginalLanguages.Count == 0
+               || profile.OriginalLanguages.Any(x => MediaFileExtensions.SameBaseLanguage(x, originalLanguage));
     }
 
     public static Profile Clone(this Profile profile)
@@ -17,6 +34,7 @@ public static class ProfileExtensions
         clone.AudioSettings = profile.AudioSettings.LazyClone();
         clone.SubtitleSettings = profile.SubtitleSettings.LazyClone();
         clone.Directories = profile.Directories.LazyClone();
+        clone.OriginalLanguages = profile.OriginalLanguages.LazyClone();
         clone.Name = profile.Name;
         clone.Id = profile.Id;
         clone.ClearVideoTrackNames = profile.ClearVideoTrackNames;

@@ -113,8 +113,17 @@
                         <div class="text-muted small mb-1">Assigned profile</div>
                         @if (File.Profile != null)
                         {
-                            <a href="/settings/profile/@File.ProfileId">@File.Profile.Name</a>
-                            <small class="text-muted ms-1">(matched by directory)</small>
+                            @if (!File.Profile.AppliesTo(File.OriginalLanguage))
+                            {
+                                <span>-</span>
+                                <small class="text-muted d-block">Every profile on this folder is for other original
+                                    languages, so nothing happens to this file unless you queue it here.</small>
+                            }
+                            else
+                            {
+                                <a href="/settings/profile/@File.ProfileId">@File.Profile.Name</a>
+                                <small class="text-muted ms-1">(matched by directory@(File.Profile.OriginalLanguages.Count > 0 ? " and original language" : ""))</small>
+                            }
                         }
                         else
                         {

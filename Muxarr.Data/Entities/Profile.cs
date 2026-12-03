@@ -93,6 +93,9 @@ public class Profile : AuditableEntity
     public int Id { get; set; }
     public string Name { get; set; } = string.Empty;
     public List<string> Directories { get; set; } = new();
+
+    // Only files in one of these original languages. Empty takes every file.
+    public List<string> OriginalLanguages { get; set; } = new();
     public bool ClearVideoTrackNames { get; set; }
     public bool ClearFileTitle { get; set; }
     public bool RemoveChapters { get; set; }

@@ -119,6 +119,90 @@ public class MediaScannerIntegrationTests : IntegrationTestBase
         Assert.AreEqual(series.Id, file.ProfileId);
     }
 
+    private async Task<Profile> SeedProfileFor(string name, string originalLanguage)
+    {
+        var seeded = await Fixture.SeedProfile(name);
+        return await Fixture.WithDbContext(async ctx =>
+        {
+            var profile = await ctx.Profiles.FirstAsync(x => x.Id == seeded.Id);
+            profile.OriginalLanguages = [originalLanguage];
+            profile.SubtitleSettings = new TrackSettings { Enabled = true, AllowedLanguages = [IsoLanguage.Find("English")] };
+            await ctx.SaveChangesAsync();
+            return profile;
+        });
+    }
+
+    // Three profiles on one folder, split by original language (#42). The scan visits the folder once per profile.
+    [TestMethod]
+    public async Task ProfileForAnOriginalLanguage_GetsItsFiles_WhicheverProfileScans()
+    {
+        var path = CopyFixture("test_complex.mkv");
+        var rest = await Fixture.SeedProfile("rest");
+        var english = await SeedProfileFor("english", "English");
+        var french = await SeedProfileFor("french", "French");
+
+        foreach (var scanning in new[] { rest, english, french, rest })
+        {
+            await Fixture.Scanner.ScanFile(path, true, scanning, "Film", "English");
+            var file = await Fixture.WithDbContext(async ctx => await ctx.MediaFiles.FirstAsync(x => x.Path == path));
+            Assert.AreEqual(english.Id, file.ProfileId, $"scanned for {scanning.Name}");
+            Assert.IsTrue(file.HasRedundantTracks);
+        }
+
+        foreach (var scanning in new[] { english, rest, french })
+        {
+            await Fixture.Scanner.ScanFile(path, true, scanning, "Film", "German");
+            var file = await Fixture.WithDbContext(async ctx => await ctx.MediaFiles.FirstAsync(x => x.Path == path));
+            Assert.AreEqual(rest.Id, file.ProfileId, $"scanned for {scanning.Name}");
+            Assert.IsFalse(file.HasRedundantTracks);
+        }
+    }
+
+    [TestMethod]
+    public async Task ProfileForAnotherOriginalLanguage_AsksForNoWork_AndDoesNotQueue()
+    {
+        var path = CopyFixture("test_complex.mkv");
+        var french = await SeedProfileFor("french", "French");
+
+        await Fixture.Scanner.ScanFile(path, true, french, "Film", "English");
+        var file = await Fixture.WithDbContext(async ctx =>
+            await ctx.MediaFiles.WithTracksAndProfile().FirstAsync(x => x.Path == path));
+
+        Assert.IsFalse(file.NeedsWork);
+        Assert.IsFalse(await Fixture.Converter.AddMediaToQueue(file));
+
+        // Picked by hand on the file's page it still runs, with the plan that was shown there.
+        var subtitles = file.Snapshot.Tracks.Count(t => t.Type == MediaTrackType.Subtitles);
+        Assert.IsTrue(await Fixture.Converter.AddMediaToQueue(file, french));
+        await Fixture.Converter.RunAsync(CancellationToken.None);
+        var after = await Fixture.ScanAndPersist(path, french);
+        Assert.IsTrue(after.Snapshot.Tracks.Count(t => t.Type == MediaTrackType.Subtitles) < subtitles);
+    }
+
+    // A file that was queued before its profile was limited to other original languages is left as it is.
+    [TestMethod]
+    public async Task ProfileLimitedAfterQueueing_LeavesTheFileAlone()
+    {
+        var path = CopyFixture("test_complex.mkv");
+        var french = await SeedProfileFor("french", "French");
+        await Fixture.Scanner.ScanFile(path, true, french, "Film", "French");
+        var file = await Fixture.WithDbContext(async ctx =>
+            await ctx.MediaFiles.WithTracksAndProfile().FirstAsync(x => x.Path == path));
+        var conversion = await Fixture.SeedConversion(file, file.BuildTargetFromProfile(french));
+        var before = new FileInfo(path).Length;
+
+        await Fixture.WithDbContext(async ctx =>
+        {
+            var row = await ctx.MediaFiles.FirstAsync(x => x.Path == path);
+            row.OriginalLanguage = "English";
+            return await ctx.SaveChangesAsync();
+        });
+        await Fixture.Converter.RunAsync(CancellationToken.None);
+
+        await Fixture.AssertStateAsync(conversion.Id, ConversionState.Completed);
+        Assert.AreEqual(before, new FileInfo(path).Length);
+    }
+
     // Reassigning the profile without recomputing the flags leaves the row
     // belonging to one profile while its queue-worthy flags describe another.
     [TestMethod]

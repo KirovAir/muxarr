@@ -443,6 +443,10 @@ namespace Muxarr.Data.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.PrimitiveCollection<string>("OriginalLanguages")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<bool>("RemoveChapters")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER")
