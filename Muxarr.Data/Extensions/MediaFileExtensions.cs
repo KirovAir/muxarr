@@ -28,9 +28,9 @@ public static class MediaFileExtensions
     {
         return filter switch
         {
-            "tracks" => query.Where(x => x.HasRedundantTracks),
+            "tracks" => query.Where(x => x.HasRedundantTracks || x.HasMisplacedSubtitles),
             "metadata" => query.Where(x => x.HasNonStandardMetadata || x.HasRemovableChapters),
-            "any" => query.Where(x => x.HasRedundantTracks || x.HasNonStandardMetadata || x.HasRemovableChapters),
+            "any" => query.Where(x => x.HasRedundantTracks || x.HasNonStandardMetadata || x.HasRemovableChapters || x.HasMisplacedSubtitles),
             "warnings" => query.Where(x => x.HasScanWarning),
             "ignored" => query.Where(x => x.IsIgnored),
             _ => query
@@ -538,7 +538,9 @@ public static class MediaFileExtensions
         var result = new List<TrackSnapshot>();
         result.AddRange(sourceTracks.GetVideoTracks());
         result.AddRange(GetAllowedTracks(sourceTracks.GetAudioTracks(), p.AudioSettings, file.OriginalLanguage));
-        result.AddRange(GetAllowedTracks(sourceTracks.GetSubtitleTracks(), p.SubtitleSettings, file.OriginalLanguage));
+        var subtitles = sourceTracks.GetSubtitleTracks();
+        result.AddRange(GetAllowedTracks(file.SubtitleCandidates(p), p.SubtitleSettings, file.OriginalLanguage,
+            subtitles.Count));
 
         return result;
     }
@@ -556,14 +558,16 @@ public static class MediaFileExtensions
             return lines;
         }
 
+        // Subtitle files that could go in are weighed with the file's own tracks, only those get a line.
         var source = file.Snapshot.Tracks;
-        foreach (var (tracks, settings) in new[]
+        foreach (var (tracks, settings, own) in new[]
                  {
-                     (source.GetAudioTracks(), p.AudioSettings), (source.GetSubtitleTracks(), p.SubtitleSettings)
+                     (source.GetAudioTracks(), p.AudioSettings, (int?)null),
+                     (file.SubtitleCandidates(p), p.SubtitleSettings, source.GetSubtitleTracks().Count)
                  })
         {
-            var reasons = tracks.ExplainRemovals(settings, file.OriginalLanguage);
-            lines.AddRange(tracks.Where(t => reasons.ContainsKey(t.Index))
+            var reasons = tracks.ExplainRemovals(settings, file.OriginalLanguage, own);
+            lines.AddRange(tracks.Where(t => t.Index < SubtitleFile.FirstIndex && reasons.ContainsKey(t.Index))
                 .OrderBy(t => t.Index)
                 .Select(t => $"Removing {t.Describe()}: {reasons[t.Index]}."));
         }
@@ -592,21 +596,67 @@ public static class MediaFileExtensions
     /// puts them into words for the conversion log.
     /// </summary>
     public static Dictionary<int, string> ExplainRemovals<T>(this List<T> tracks, TrackSettings s,
-        string? originalLanguage) where T : IMediaTrack
+        string? originalLanguage, int? undeterminedCount = null) where T : IMediaTrack
     {
         var reasons = new Dictionary<int, string>();
-        tracks.GetAllowedTracks(s, originalLanguage, reasons);
+        tracks.GetAllowedTracks(s, originalLanguage, reasons, undeterminedCount);
         return reasons;
     }
 
-    public static List<T> GetAllowedTracks<T>(this List<T> tracks, TrackSettings s, string? originalLanguage)
+    public static List<SubtitleFile> Sidecars(this MediaFile file)
+    {
+        for (var i = 0; i < file.SubtitleFiles.Count; i++)
+        {
+            file.SubtitleFiles[i].Index = SubtitleFile.FirstIndex + i;
+        }
+
+        return file.SubtitleFiles;
+    }
+
+    // Muxing in needs Matroska.
+    public static SubtitleLocation SubtitleLocationFor(this MediaFile file, Profile profile)
+    {
+        var location = profile.SubtitleSettings.Location;
+        return location == SubtitleLocation.InsideFile
+               && file.Snapshot.ContainerType.ToContainerFamily() != ContainerFamily.Matroska
+            ? SubtitleLocation.WhereTheyAre
+            : location;
+    }
+
+    // A file already in the container is left alone, or it would be muxed in every time.
+    private static List<TrackSnapshot> SubtitleCandidates(this MediaFile file, Profile profile)
+    {
+        var embedded = file.Snapshot.Tracks.GetSubtitleTracks();
+        if (file.SubtitleLocationFor(profile) != SubtitleLocation.InsideFile)
+        {
+            return embedded;
+        }
+
+        // Two files that are the same subtitle would both go in; the lowest copy number wins.
+        var candidates = embedded.ToList();
+        var seen = new HashSet<string>();
+        foreach (var sidecar in file.Sidecars().Where(f => f.CanMuxIn && !embedded.Any(f.Matches))
+                     .OrderBy(f => f.Number).ThenBy(f => f.DiskName, StringComparer.Ordinal))
+        {
+            if (seen.Add(sidecar.Identity))
+            {
+                candidates.Add(sidecar.ToSnapshot());
+            }
+        }
+
+        return candidates;
+    }
+
+    // undeterminedCount: the file's own track count, when the list also holds sidecars.
+    public static List<T> GetAllowedTracks<T>(this List<T> tracks, TrackSettings s, string? originalLanguage,
+        int? undeterminedCount = null)
         where T : IMediaTrack
     {
-        return tracks.GetAllowedTracks(s, originalLanguage, null);
+        return tracks.GetAllowedTracks(s, originalLanguage, null, undeterminedCount);
     }
 
     private static List<T> GetAllowedTracks<T>(this List<T> tracks, TrackSettings s, string? originalLanguage,
-        Dictionary<int, string>? removalReasons) where T : IMediaTrack
+        Dictionary<int, string>? removalReasons, int? undeterminedCount) where T : IMediaTrack
     {
         if (tracks.Count == 0)
         {
@@ -619,10 +669,11 @@ public static class MediaFileExtensions
         // --- Track filtering (only when removal is enabled) ---
         var allowedTracks = tracks.ToList();
 
+        var assumeUndetermined = (undeterminedCount ?? tracks.Count) == 1
+                                 && tracks[0].ShouldResolveUndetermined(s, 1, originalLanguage);
+
         if (s.Enabled)
         {
-            var assumeUndetermined = tracks.Count == 1
-                                     && tracks[0].ShouldResolveUndetermined(s, 1, originalLanguage);
             string LanguageOf(T t) => ResolveLanguage(t, originalLanguage, assumeUndetermined);
 
             var reasons = new Dictionary<T, string>();
@@ -765,17 +816,20 @@ public static class MediaFileExtensions
             // but wrong for ordering (where in the file to place them) - it
             // forces Blu-ray-style "forced then regular" layouts to flip, and
             // pushes SDH tracks around in ways the source file never asked for.
+            // A lone untagged track is placed as the language it is about to get, so the order holds after that.
+            string PlacedAs(T t) => assumeUndetermined && t.Index == tracks[0].Index ? originalLanguage! : t.LanguageName;
+
             if (s.ReorderStrategy == TrackReorderStrategy.MatchLanguagePriority && s.AllowedLanguages.Count > 0)
             {
                 allowedTracks = allowedTracks
-                    .OrderBy(t => GetLanguagePriority(t.LanguageName, s, originalLanguage))
+                    .OrderBy(t => GetLanguagePriority(PlacedAs(t), s, originalLanguage))
                     .ThenBy(t => t.Index)
                     .ToList();
             }
             else if (s.ReorderStrategy == TrackReorderStrategy.Alphabetical)
             {
                 allowedTracks = allowedTracks
-                    .OrderBy(t => t.LanguageName, StringComparer.OrdinalIgnoreCase)
+                    .OrderBy(PlacedAs, StringComparer.OrdinalIgnoreCase)
                     .ThenBy(t => t.Index)
                     .ToList();
             }
@@ -1118,7 +1172,7 @@ public static class MediaFileExtensions
             return true;
         }
 
-        if (IsReordered(target.Tracks.Where(t => t.Type == MediaTrackType.Subtitles).ToList()))
+        if (IsReordered(target.Tracks.Where(t => t.Type == MediaTrackType.Subtitles && t.SourcePath == null).ToList()))
         {
             return true;
         }
@@ -1496,10 +1550,19 @@ public static class MediaFileExtensions
         }
 
         var allowed = GetAllowedTracks(file, profile).ToSnapshots();
-        // Counted on what stays, which is the file the next scan sees.
+        // An untagged subtitle counts as alone when it is the file's only one, or the only one left in it.
+        var alone = file.Snapshot.Tracks.GetSubtitleTracks().Count == 1;
+        int SubtitlesLeft() => alone ? 1 : allowed.Count(t => t.Type == MediaTrackType.Subtitles);
+        var deletions = new List<SubtitleFileDeletion>();
+        var extracted = file.SubtitleLocationFor(profile) == SubtitleLocation.NextToFile
+            ? file.ExtractSubtitles(profile.SubtitleSettings, allowed, SubtitlesLeft(), deletions)
+            : [];
+        allowed.RemoveAll(t => extracted.Any(e => e.Index == t.Index));
+        var sidecarByIndex = file.Sidecars().ToDictionary(f => f.Index);
+
         ApplyProfileMutations(allowed, profile,
             allowed.Count(t => t.Type == MediaTrackType.Audio),
-            allowed.Count(t => t.Type == MediaTrackType.Subtitles),
+            SubtitlesLeft(),
             file.OriginalLanguage);
 
         var target = new ConversionPlan
@@ -1507,12 +1570,23 @@ public static class MediaFileExtensions
             TrimToVideoLength = profile.TrimToVideoLength,
             Title = profile.ClearFileTitle ? "" : null,
             HasChapters = profile.RemoveChapters ? false : (bool?)null,
+            ExtractedSubtitles = extracted,
+            SubtitleDeletions = deletions,
             Tracks = allowed.Select(t =>
             {
                 var settings = SettingsFor(t.Type, profile);
                 var nameLocked = settings is { StandardizeTrackNames: true }
                                  && settings.TryGetMatchingOverride(t, out _);
                 var tt = t.ToTargetTrack(nameLocked);
+                if (sidecarByIndex.TryGetValue(t.Index, out var sidecar))
+                {
+                    tt.SourcePath = sidecar.FullPath(file.Path);
+                    if (profile.SubtitleSettings.DeleteMovedSubtitleFiles)
+                    {
+                        deletions.Add(sidecar.ToDeletion(file.Path));
+                    }
+                }
+
                 // ClearVideoTrackNames means "strip the title". ApplyProfileMutations
                 // sets Name=null on the snapshot which would map to plan Name=null
                 // ("no opinion"). Switch to "" so the diff carries an explicit clear.
@@ -1539,11 +1613,23 @@ public static class MediaFileExtensions
     // ToggleDub syncs titles eagerly; the resolver pass here is a safety net
     // (NameLocked=true keeps it hands-off titles but still nulls IsDub on
     // Matroska so converters never see a flag they cannot express).
-    public static ConversionPlan BuildTargetFromCustom(this MediaFile file, IEnumerable<TrackSnapshot> userEditedTracks)
+    public static ConversionPlan BuildTargetFromCustom(this MediaFile file, IEnumerable<TrackSnapshot> userEditedTracks,
+        IReadOnlySet<int>? extract = null, bool deleteMovedFiles = false)
     {
+        var tracks = userEditedTracks.ToList();
+        var sidecarByIndex = file.Sidecars().ToDictionary(f => f.Index);
+        var deletions = new List<SubtitleFileDeletion>();
+        var extracted = extract == null
+            ? []
+            : file.ExtractSubtitles(deleteMovedFiles ? new TrackSettings { DeleteMovedSubtitleFiles = true } : null,
+                tracks.Where(t => extract.Contains(t.Index)).ToList(), 0, deletions);
+        tracks.RemoveAll(t => extracted.Any(e => e.Index == t.Index));
+
         var target = new ConversionPlan
         {
-            Tracks = userEditedTracks.Select(t =>
+            ExtractedSubtitles = extracted,
+            SubtitleDeletions = deletions,
+            Tracks = tracks.Select(t =>
             {
                 var plan = t.ToTargetTrack(true);
                 // UI may have edited LanguageName without syncing LanguageCode; re-resolve,
@@ -1559,12 +1645,75 @@ public static class MediaFileExtensions
                     plan.LanguageCode = code;
                 }
 
+                if (sidecarByIndex.TryGetValue(t.Index, out var sidecar))
+                {
+                    plan.SourcePath = sidecar.FullPath(file.Path);
+                    if (deleteMovedFiles)
+                    {
+                        deletions.Add(sidecar.ToDeletion(file.Path));
+                    }
+                }
+
                 return plan;
             }).ToList()
         };
 
         TargetResolver.ResolveForContainer(target, file.ToMediaSnapshot());
         return target;
+    }
+
+    // Names a file for each text subtitle with a known language. A taken name is replaced or numbered.
+    private static List<SubtitleExtraction> ExtractSubtitles(this MediaFile file, TrackSettings? settings,
+        List<TrackSnapshot> tracks, int subtitleCount, List<SubtitleFileDeletion> deletions)
+    {
+        var existing = file.Sidecars().ToList();
+        var taken = existing.Select(f => f.FileName(file.Path)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var result = new List<SubtitleExtraction>();
+        var own = tracks.Where(t => t.Type == MediaTrackType.Subtitles && t.Index < SubtitleFile.FirstIndex).ToList();
+        foreach (var track in own)
+        {
+            Extract(track, subtitleCount);
+        }
+
+        // An untagged track left on its own takes the original language, so it has a name after all.
+        var left = own.Where(t => result.All(e => e.Index != t.Index)).ToList();
+        if (left.Count == 1 && subtitleCount - result.Count == 1)
+        {
+            Extract(left[0], 1);
+        }
+
+        return result;
+
+        void Extract(TrackSnapshot track, int staying)
+        {
+            var extension = SubtitleSidecars.ExtensionFor(track.GetSubtitleCodec());
+            var language = track.ShouldResolveUndetermined(settings, staying, file.OriginalLanguage)
+                ? IsoLanguage.Find(file.OriginalLanguage)
+                : IsoLanguage.Find(track.LanguageName);
+            if (extension == null || language == IsoLanguage.Unknown || language.Name == IsoLanguage.UndeterminedName)
+            {
+                return;
+            }
+
+            var name = SubtitleSidecars.FileNameFor(file.Path, language, track.IsHearingImpaired, track.IsForced, 0, extension);
+            var replaced = settings is { DeleteMovedSubtitleFiles: true }
+                ? existing.FirstOrDefault(f => f.Matches(language.Name, track.IsForced, track.IsHearingImpaired, extension))
+                : null;
+            if (replaced != null)
+            {
+                deletions.Add(replaced.ToDeletion(file.Path));
+                existing.Remove(replaced);
+                taken.Remove(replaced.FileName(file.Path));
+            }
+
+            for (var n = 1; taken.Contains(name); n++)
+            {
+                name = SubtitleSidecars.FileNameFor(file.Path, language, track.IsHearingImpaired, track.IsForced, n, extension);
+            }
+
+            taken.Add(name);
+            result.Add(new SubtitleExtraction { Index = track.Index, FileName = name });
+        }
     }
 
     // Pass-through target when no profile applies: every track's current

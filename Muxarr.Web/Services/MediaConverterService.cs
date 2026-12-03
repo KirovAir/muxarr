@@ -30,6 +30,9 @@ public class MediaConverterService(
     public override TimeSpan? Interval => TimeSpan.FromMinutes(60);
 
     public bool IsPaused { get; private set; }
+
+    // Test seam: invoked with a step name at each point of the finalize sequence.
+    internal static Func<string, Task>? FaultHook { get; set; }
     public event Action<ConverterProgressEvent>? ConverterStateChanged;
     public event Action? QueueStateChanged;
     public event Action? QueueFinished;
@@ -139,6 +142,11 @@ public class MediaConverterService(
 
             await CleanupLeftoverConversions(context, stoppingToken);
             await CleanupMuxbakFiles(context);
+            var pruned = RecycleBin.Prune(TrashDirectory(context));
+            if (pruned > 0)
+            {
+                logger.LogInformation("Removed {Count} subtitle file(s) older than {Days} days from the bin", pruned, RecycleBin.Retention.Days);
+            }
         }
 
         if (IsPaused)
@@ -424,8 +432,11 @@ public class MediaConverterService(
             // whose tracks no longer exist, or changed type, on the rescanned source.
             var availableTracks = conversion.MediaFile.Snapshot.Tracks.ToDictionary(t => t.Index, t => t.Type);
             var missingTracks = conversion.ConversionPlan.Tracks
-                .Where(t => !availableTracks.TryGetValue(t.Index, out var type) || type != t.Type)
+                .Where(t => t.SourcePath == null
+                    ? !availableTracks.TryGetValue(t.Index, out var type) || type != t.Type
+                    : !File.Exists(t.SourcePath))
                 .Select(t => t.Index)
+                .Concat(conversion.ConversionPlan.ExtractedSubtitles.Where(e => !availableTracks.ContainsKey(e.Index)).Select(e => e.Index))
                 .ToList();
 
             // A replaced file can have other tracks under the same numbers, so the plan no longer says what the user picked.
@@ -444,7 +455,9 @@ public class MediaConverterService(
                 return;
             }
 
-            var planned = conversion.ConversionPlan.Tracks.Select(t => t.Index).ToHashSet();
+            // A subtitle that moves to a file is not removed, it gets its own line when the file is written.
+            var planned = conversion.ConversionPlan.Tracks.Select(t => t.Index)
+                .Concat(conversion.ConversionPlan.ExtractedSubtitles.Select(e => e.Index)).ToHashSet();
             foreach (var track in conversion.MediaFile.Snapshot.Tracks
                          .Where(t => t.Type != MediaTrackType.Video && !planned.Contains(t.Index)).OrderBy(t => t.Index))
             {
@@ -516,7 +529,8 @@ public class MediaConverterService(
 
         // Only a remux uses this, and a dropped track retires the container duration.
         Dictionary<int, long>? measuredEnds = null;
-        var dropsTracks = conversion.ConversionPlan.Tracks.Count < conversion.BeforeSnapshot!.Tracks.Count;
+        var dropsTracks = conversion.ConversionPlan.Tracks.Count(t => t.SourcePath == null)
+                          < conversion.BeforeSnapshot!.Tracks.Count;
         if (dropsTracks || conversion.ConversionPlan.TrimToVideoLength)
         {
             var measured = await conversion.MediaFile.MeasureTrackEndsMs();
@@ -537,6 +551,7 @@ public class MediaConverterService(
             : (TimeSpan?)null;
 
         var tmp = conversion.MediaFile.Path + ".muxtmp";
+        var sidecars = new SidecarBatch();
         try
         {
             conversion.TempFilePath = tmp;
@@ -545,6 +560,8 @@ public class MediaConverterService(
             conversion.Progress = 0;
             await context.SaveChangesAsync(token);
             ConverterStateChanged?.Invoke(new ConverterProgressEvent(conversion));
+
+            await ExtractSubtitlesAsync(conversion, !useFFmpeg, sidecars, context, conversionTimeout, token);
 
             if (useFFmpeg)
             {
@@ -555,7 +572,7 @@ public class MediaConverterService(
                 await RunMkvMergeRemuxAsync(conversion, delta, tmp, context, conversionTimeout, token);
             }
 
-            await FinalizeTemporaryOutputAsync(conversion, tmp, source, context, scope, measuredEnds, token);
+            await FinalizeTemporaryOutputAsync(conversion, tmp, source, sidecars, context, scope, measuredEnds, token);
         }
         catch (OperationCanceledException)
         {
@@ -580,6 +597,8 @@ public class MediaConverterService(
                     conversion.Log($"Cleaning up temp file: {Path.GetFileName(tmp)}", logger);
                     File.Delete(tmp);
                 }
+
+                sidecars.CleanUp(conversion, logger);
             }
             catch (Exception ex)
             {
@@ -596,6 +615,146 @@ public class MediaConverterService(
             }
 
             ConverterStateChanged?.Invoke(new ConverterProgressEvent(conversion));
+        }
+    }
+
+    private sealed class ExtractedSidecar(string temp, string final)
+    {
+        public string Temp { get; } = temp;
+        public string Final { get; } = final;
+        public bool Placed { get; set; }
+    }
+
+    private sealed class SidecarBatch
+    {
+        public List<ExtractedSidecar> Files { get; } = [];
+        public HashSet<string> Retired { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public bool SwapCommitted { get; set; }
+
+        // Before the swap a temp file is just a copy. After it, it is the only copy.
+        public void CleanUp(MediaConversion conversion, ILogger logger)
+        {
+            foreach (var sidecar in Files.Where(s => !s.Placed && File.Exists(s.Temp)))
+            {
+                if (SwapCommitted)
+                {
+                    conversion.LogError($"{Path.GetFileName(sidecar.Final)} was not placed; its content is in {Path.GetFileName(sidecar.Temp)}.", logger);
+                }
+                else
+                {
+                    File.Delete(sidecar.Temp);
+                }
+            }
+        }
+    }
+
+    // The swap is done, so a file that cannot be placed is logged and left as its temp copy.
+    private void PlaceSidecars(MediaConversion conversion, SidecarBatch sidecars, string trash)
+    {
+        var mediaFile = conversion.MediaFile!;
+        foreach (var sidecar in sidecars.Files.Where(s => !s.Placed))
+        {
+            try
+            {
+                var retired = conversion.ConversionPlan.SubtitleDeletions
+                    .FirstOrDefault(d => string.Equals(d.FileName, Path.GetFileName(sidecar.Final), StringComparison.OrdinalIgnoreCase));
+                if (retired != null && File.Exists(sidecar.Final))
+                {
+                    if (!Retire(conversion, retired, sidecar.Final, trash))
+                    {
+                        continue;
+                    }
+
+                    sidecars.Retired.Add(retired.FileName);
+                }
+
+                File.Move(sidecar.Temp, sidecar.Final);
+                sidecar.Placed = true;
+                conversion.Log($"Wrote {Path.GetFileName(sidecar.Final)}", logger);
+            }
+            catch (Exception e)
+            {
+                conversion.LogError($"Could not place {Path.GetFileName(sidecar.Final)}: {e.Message}", logger);
+            }
+        }
+    }
+
+    // Moves a retired file to the bin when it is still the file the plan saw.
+    private bool Retire(MediaConversion conversion, SubtitleFileDeletion deletion, string path, string trash)
+    {
+        var info = new FileInfo(path);
+        if (info.Length != deletion.Size || info.LastWriteTimeUtc != deletion.LastWriteTime)
+        {
+            conversion.Log($"{info.Name} changed since the plan, leaving it alone.", logger);
+            return false;
+        }
+
+        var moved = RecycleBin.Move(path, trash);
+        conversion.Log($"Removed {info.Name} (kept in {moved} for {RecycleBin.Retention.Days} days)", logger);
+        return true;
+    }
+
+    private static string TrashDirectory(AppDbContext context)
+    {
+        var database = Path.GetFullPath(context.Database.GetDbConnection().DataSource);
+        return Path.Combine(Path.GetDirectoryName(database) ?? ".", "trash", "subtitles");
+    }
+
+    // Temp files beside the video, checked before the remux drops the tracks.
+    private async Task ExtractSubtitlesAsync(MediaConversion conversion, bool matroska, SidecarBatch sidecars,
+        AppDbContext context, TimeSpan? timeout, CancellationToken token)
+    {
+        var extracted = conversion.ConversionPlan.ExtractedSubtitles;
+        if (extracted.Count == 0)
+        {
+            return;
+        }
+
+        var mediaFile = conversion.MediaFile!;
+        var directory = Path.GetDirectoryName(mediaFile.Path) ?? string.Empty;
+        var sourceByIndex = mediaFile.Snapshot.Tracks.ToDictionary(t => t.Index);
+        var requests = new List<SubtitleExtractor.Request>();
+        foreach (var subtitle in extracted)
+        {
+            if (!sourceByIndex.TryGetValue(subtitle.Index, out var source))
+            {
+                throw new Exception($"Subtitle track {subtitle.Index} is no longer in the file.");
+            }
+
+            var sidecar = new ExtractedSidecar(Path.Combine(directory, subtitle.FileName + ".muxsub"),
+                Path.Combine(directory, subtitle.FileName));
+            sidecars.Files.Add(sidecar);
+            requests.Add(new SubtitleExtractor.Request(subtitle.Index, source.GetSubtitleCodec(), sidecar.Temp));
+        }
+
+        conversion.Log($"Extracting {requests.Count} subtitle track(s) to files..", logger);
+        await context.SaveChangesAsync(token);
+
+        var result = await SubtitleExtractor.Extract(mediaFile.Path, matroska, requests, timeout);
+        token.ThrowIfCancellationRequested();
+        if (!SubtitleExtractor.IsSuccess(result, matroska))
+        {
+            throw new Exception($"Subtitle extraction failed. Error: {result.Error} Output: {result.Output}");
+        }
+
+        if (matroska && result.ExitCode == 1)
+        {
+            conversion.Log($"mkvextract warned: {result.Output.Trim()}", logger);
+        }
+
+        foreach (var sidecar in sidecars.Files)
+        {
+            if (!File.Exists(sidecar.Temp))
+            {
+                throw new Exception($"Subtitle extraction did not produce {Path.GetFileName(sidecar.Final)}.");
+            }
+
+            if (!SubtitleExtractor.HasEvents(sidecar.Temp, Path.GetExtension(sidecar.Final).TrimStart('.')))
+            {
+                conversion.Log($"{Path.GetFileName(sidecar.Final)} has no subtitle events, removed without a file.", logger);
+                File.Delete(sidecar.Temp);
+                sidecar.Placed = true;
+            }
         }
     }
 
@@ -772,7 +931,7 @@ public class MediaConverterService(
     /// tempfile writers.
     /// </summary>
     private async Task FinalizeTemporaryOutputAsync(MediaConversion conversion, string tmp, FileStamp source,
-        AppDbContext context, IServiceScope scope, IReadOnlyDictionary<int, long>? measuredEnds,
+        SidecarBatch sidecars, AppDbContext context, IServiceScope scope, IReadOnlyDictionary<int, long>? measuredEnds,
         CancellationToken token)
     {
         var fileInfo = new FileInfo(tmp);
@@ -794,6 +953,7 @@ public class MediaConverterService(
         OutputValidator.ValidateOrThrow(probed, conversion.MediaFile!, conversion.ConversionPlan, measuredEnds);
 
         conversion.Log("Validation of new file is ok!", logger);
+        await Fault("validated");
         ConverterStateChanged?.Invoke(new ConverterProgressEvent(conversion));
 
         token.ThrowIfCancellationRequested();
@@ -820,6 +980,8 @@ public class MediaConverterService(
         var swapCommitted = false;
         try
         {
+            await Fault("backup-renamed");
+
             conversion.Log("Moving new file..", logger);
             await FileHelper.MoveFileAsync(tmp, conversion.MediaFile.Path,
                 i =>
@@ -832,9 +994,15 @@ public class MediaConverterService(
 
             // The swap is done here; a failed backup delete must not roll it back.
             swapCommitted = true;
+            sidecars.SwapCommitted = true;
+            await Fault("swapped");
+
+            PlaceSidecars(conversion, sidecars, TrashDirectory(context));
+            await Fault("sidecars-placed");
 
             conversion.Log("Removing old file..", logger);
             File.Delete(backupFile);
+            await Fault("backup-deleted");
         }
         catch
         {
@@ -847,13 +1015,20 @@ public class MediaConverterService(
         }
 
         await scanner.ScanMediaFile(conversion.MediaFile, true, context, conversion.MediaFile.Profile);
+        await Fault("rescanned");
         conversion.SizeAfter = conversion.MediaFile.Size;
         conversion.AfterSnapshot = conversion.MediaFile.Snapshot;
         conversion.SizeDifference = Math.Abs(conversion.SizeBefore - conversion.SizeAfter);
 
+        var oldPath = conversion.MediaFile.Path;
         await UpdateArr(conversion, context);
+        await Fault("arr-updated");
 
         await RunPostProcessing(conversion);
+        await Fault("post-processed");
+
+        RetireSubtitleFiles(conversion, oldPath, sidecars.Retired, TrashDirectory(context));
+        await Fault("sources-deleted");
 
         // The swap is committed, a cancel landing now must not undo the outcome.
         conversion.State = ConversionState.Completed;
@@ -896,6 +1071,11 @@ public class MediaConverterService(
     /// original. Any failure here is logged but swallowed - the outer catch will
     /// mark the conversion Failed and the startup cleanup is the last-resort safety net.
     /// </summary>
+    private static Task Fault(string step)
+    {
+        return FaultHook?.Invoke(step) ?? Task.CompletedTask;
+    }
+
     private void RestoreFromBackup(MediaConversion conversion, string backupFile)
     {
         if (!File.Exists(backupFile))
@@ -1029,13 +1209,61 @@ public class MediaConverterService(
             if (newPath != null)
             {
                 // Saved right away, the arr's rename webhook must find the row at the new path.
-                conversion.MediaFile!.Path = newPath;
+                var oldPath = conversion.MediaFile!.Path;
+                conversion.MediaFile.Path = newPath;
                 await context.SaveChangesAsync(CancellationToken.None);
+                FollowRename(conversion, oldPath, newPath);
             }
         }
         catch (Exception e)
         {
             conversion.Log($"Updating Sonarr/Radarr failed: {e.Message}", logger, true);
+        }
+    }
+
+    // The arr renames the sidecars it knows; the rest move along, a clash is left alone.
+    private void FollowRename(MediaConversion conversion, string oldPath, string newPath)
+    {
+        foreach (var sidecar in conversion.MediaFile!.SubtitleFiles)
+        {
+            var old = sidecar.FullPath(oldPath);
+            var renamed = sidecar.FullPath(newPath);
+            if (File.Exists(renamed))
+            {
+                conversion.Log(File.Exists(old)
+                    ? $"{Path.GetFileName(renamed)} and {Path.GetFileName(old)} both exist, leaving both."
+                    : $"{Path.GetFileName(renamed)} (renamed with the file)", logger);
+            }
+            else if (File.Exists(old))
+            {
+                File.Move(old, renamed);
+                conversion.Log($"Renamed {Path.GetFileName(old)} to {Path.GetFileName(renamed)}", logger);
+            }
+        }
+    }
+
+    // Under the old name first, then whichever name the arr gave them by now.
+    private void RetireSubtitleFiles(MediaConversion conversion, string oldPath, HashSet<string> done, string trash)
+    {
+        var mediaFile = conversion.MediaFile!;
+        var directory = Path.GetDirectoryName(mediaFile.Path) ?? string.Empty;
+        var retired = false;
+        foreach (var deletion in conversion.ConversionPlan.SubtitleDeletions.Where(d => !done.Contains(d.FileName)))
+        {
+            var old = Path.Combine(Path.GetDirectoryName(oldPath) ?? string.Empty, deletion.FileName);
+            var current = Path.Combine(directory, Path.GetFileNameWithoutExtension(mediaFile.Path) + deletion.Suffix);
+            var path = File.Exists(old) ? old : File.Exists(current) ? current : null;
+            if (path == null)
+            {
+                continue;
+            }
+
+            retired |= Retire(conversion, deletion, path, trash);
+        }
+
+        if (retired)
+        {
+            mediaFile.SubtitleFiles = SubtitleFile.Find(mediaFile.Path, mediaFile.SubtitleFiles);
         }
     }
 

@@ -22,8 +22,29 @@ public class ConversionPlan : IMedia<TrackPlan>
     // writers get their cut at execution time, and it only rides an existing remux.
     public bool TrimToVideoLength { get; set; }
 
+    // Subtitle tracks that leave the container as files. Not in Tracks, so the remux drops them.
+    public List<SubtitleExtraction> ExtractedSubtitles { get; set; } = [];
+
+    // Files this plan retires once its moves are done. One that changed since the plan is left alone.
+    public List<SubtitleFileDeletion> SubtitleDeletions { get; set; } = [];
+
     bool IMedia<TrackPlan>.HasChapters => HasChapters ?? false;
     bool IMedia<TrackPlan>.HasAttachments => HasAttachments ?? false;
+}
+
+// An embedded subtitle written out beside the video under FileName.
+public class SubtitleExtraction
+{
+    public int Index { get; set; }
+    public string FileName { get; set; } = string.Empty;
+}
+
+public class SubtitleFileDeletion
+{
+    public string FileName { get; set; } = string.Empty;
+    public string Suffix { get; set; } = string.Empty;
+    public long Size { get; set; }
+    public DateTime LastWriteTime { get; set; }
 }
 
 // Desired state for a single track, or a delta of changes from source.
@@ -47,6 +68,9 @@ public class TrackPlan : IMediaTrack
     public bool? IsDub { get; set; }
 
     public bool NameLocked { get; set; }
+
+    // Set when the track comes from a file beside the video instead of the container.
+    public string? SourcePath { get; set; }
 
     // Explicit IMediaTrack impls — coerce nullable plan values to the non-null
     // observed-track shape. Plans carry no codec/channel/duration info.

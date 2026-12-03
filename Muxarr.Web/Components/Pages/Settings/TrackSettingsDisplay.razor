@@ -112,6 +112,23 @@ else
         }
     }
 
+    @if (Settings.Location == SubtitleLocation.InsideFile)
+    {
+        <ToolTip Tip="@($"Subtitle files next to the video are merged into it{(Settings.DeleteMovedSubtitleFiles ? " and then deleted" : "")}. MKV only, requires remux.")">
+            <span class="badge text-bg-info me-1">
+                <i class="bi bi-box-arrow-in-down me-1"></i>Merge subtitle files
+            </span>
+        </ToolTip>
+    }
+    else if (Settings.Location == SubtitleLocation.NextToFile)
+    {
+        <ToolTip Tip="@($"Text subtitles are saved as files next to the video and removed from it{(Settings.DeleteMovedSubtitleFiles ? ", replacing files with the same name" : "")}. Requires remux.")">
+            <span class="badge text-bg-info me-1">
+                <i class="bi bi-file-earmark-text me-1"></i>Save subtitles as files
+            </span>
+        </ToolTip>
+    }
+
     @if (Settings.DefaultStrategy == DefaultTrackStrategy.SpecCompliant)
     {
         <ToolTip
@@ -165,6 +182,7 @@ else
     private bool IsUnmodified =>
         !Settings.Enabled
         && Settings.DefaultStrategy == DefaultTrackStrategy.DontChange
-        && Settings.ReorderStrategy == TrackReorderStrategy.DontReorder;
+        && Settings.ReorderStrategy == TrackReorderStrategy.DontReorder
+        && Settings.Location == SubtitleLocation.WhereTheyAre;
 
 }

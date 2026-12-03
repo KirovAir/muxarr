@@ -23,6 +23,8 @@ public static class ConversionPlanExtensions
             Faststart = DiffBool(source.HasFaststart, desired.Faststart),
             TrimToVideoLength = desired.TrimToVideoLength,
             Title = DiffString(source.Title, desired.Title),
+            ExtractedSubtitles = desired.ExtractedSubtitles,
+            SubtitleDeletions = desired.SubtitleDeletions,
             Tracks = new List<TrackPlan>(desired.Tracks.Count)
         };
 
@@ -50,6 +52,7 @@ public static class ConversionPlanExtensions
             Index = desired.Index,
             Type = desired.Type,
             NameLocked = desired.NameLocked,
+            SourcePath = desired.SourcePath,
 
             Name = DiffString(source?.Name, desired.Name),
             LanguageCode = DiffString(source?.LanguageCode, desired.LanguageCode),

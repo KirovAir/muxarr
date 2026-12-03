@@ -229,7 +229,7 @@
         }
 
         TotalFiles = await context.MediaFiles.CountAsync();
-        RedundantTrackFiles = await context.MediaFiles.CountAsync(f => f.HasRedundantTracks);
+        RedundantTrackFiles = await context.MediaFiles.CountAsync(f => f.HasRedundantTracks || f.HasMisplacedSubtitles);
         MetadataIssueFiles = await context.MediaFiles
             .CountAsync(f => f.HasNonStandardMetadata || f.HasRemovableChapters);
         TotalConversions = await context.MediaConversions.CountAsync(c => c.State == ConversionState.Completed);
