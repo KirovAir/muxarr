@@ -1,6 +1,8 @@
+using Microsoft.EntityFrameworkCore;
 using Muxarr.Core.Models;
 using Muxarr.Core.Extensions;
 using Muxarr.Core.FFmpeg;
+using Muxarr.Core.Language;
 using Muxarr.Core.Utilities;
 using Muxarr.Data.Entities;
 using Muxarr.Data.Extensions;
@@ -193,6 +195,31 @@ public class MediaConverterEndToEndTests : IntegrationTestBase
         var again = Fixture.CreateConverter();
         await again.RunAsync(CancellationToken.None);
         Assert.IsFalse(again.IsPaused, "resuming must survive a restart too");
+    }
+
+    // The worker plans again from the file's own profile, which dropped a profile picked for one run.
+    [TestMethod]
+    public async Task ProfilePickedForOneRun_IsTheOneTheConversionUses()
+    {
+        var path = CopyFixture("test_complex.mkv");
+        var keepAll = await Fixture.SeedProfile("keep-all");
+        var seeded = await Fixture.SeedProfile("english-subs");
+        var englishSubs = await Fixture.WithDbContext(async ctx =>
+        {
+            var p = await ctx.Profiles.FirstAsync(x => x.Id == seeded.Id);
+            p.SubtitleSettings = new TrackSettings { Enabled = true, AllowedLanguages = [IsoLanguage.Find("English")] };
+            await ctx.SaveChangesAsync();
+            return p;
+        });
+        var file = await Fixture.ScanAndPersist(path, keepAll);
+        var subtitles = file.Snapshot.Tracks.Count(t => t.Type == MediaTrackType.Subtitles);
+
+        Assert.IsTrue(await Fixture.Converter.AddMediaToQueue(file, englishSubs));
+        await Fixture.Converter.RunAsync(CancellationToken.None);
+
+        var probed = await FileAssertions.ProbeAsync(path);
+        Assert.IsTrue(probed.Snapshot.Tracks.Count(t => t.Type == MediaTrackType.Subtitles) < subtitles,
+            "the picked profile removes the subtitles that are not English");
     }
 
     [TestMethod]

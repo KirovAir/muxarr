@@ -253,7 +253,9 @@ public class MediaConverterService(
             ConversionPlan = media.BuildTargetFromProfile(profile),
             BeforeSnapshotId = media.SnapshotId,
             State = ConversionState.New,
-            Name = media.GetName()
+            Name = media.GetName(),
+            // The worker plans again from the file's own profile, so a plan from another one is kept as it is.
+            IsCustomConversion = profileOverride != null && profileOverride.Id != media.ProfileId
         };
         context.Add(convert);
         await context.SaveChangesAsync();
