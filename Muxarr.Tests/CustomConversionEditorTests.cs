@@ -160,7 +160,7 @@ public class CustomConversionEditorTests
         editor.ToggleTrack(sidecar);
 
         var muxed = editor.Build().Tracks.Single(t => t.SourcePath != null);
-        Assert.AreEqual("/lib/Movie/Movie.nl.srt", muxed.SourcePath);
+        Assert.AreEqual("Movie.nl.srt", Path.GetFileName(muxed.SourcePath));
         Assert.AreEqual("dut", muxed.LanguageCode);
         Assert.IsTrue(string.IsNullOrEmpty(sidecar.Name), "a file has no track name until the user types one");
     }

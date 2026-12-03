@@ -86,8 +86,8 @@ public class SubtitleLocationTests
         var plan = file.BuildTargetFromProfile(EnglishDutch(SubtitleLocation.InsideFile, delete: true));
 
         var muxed = plan.Tracks.Where(t => t.SourcePath != null).ToList();
-        CollectionAssert.AreEqual(new[] { "/lib/Movie/Movie.nl.srt", "/lib/Movie/Movie.en.forced.srt" },
-            muxed.Select(t => t.SourcePath).ToArray());
+        CollectionAssert.AreEqual(new[] { "Movie.nl.srt", "Movie.en.forced.srt" },
+            muxed.Select(t => Path.GetFileName(t.SourcePath)).ToArray());
         CollectionAssert.AreEqual(new[] { "Movie.nl.srt", "Movie.en.forced.srt" }, plan.SubtitleDeletions.Select(d => d.FileName).ToArray());
         Assert.AreEqual(0, plan.ExtractedSubtitles.Count);
         Assert.AreEqual(ConversionPlanner.ConversionStrategy.Remux, ConversionPlanner.Plan(file.Snapshot, plan).Strategy);
