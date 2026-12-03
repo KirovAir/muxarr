@@ -144,6 +144,7 @@ public class TrackSettings
     // Subtitles only.
     public SubtitleLocation Location { get; set; }
     public bool DeleteMovedSubtitleFiles { get; set; }
+    public bool KeepRegionInSubtitleFileNames { get; set; }
 
     /// <summary>
     /// Finds the first flag-specific override that applies to the track.

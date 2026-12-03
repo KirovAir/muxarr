@@ -1650,14 +1650,15 @@ public static class MediaFileExtensions
     // (NameLocked=true keeps it hands-off titles but still nulls IsDub on
     // Matroska so converters never see a flag they cannot express).
     public static ConversionPlan BuildTargetFromCustom(this MediaFile file, IEnumerable<TrackSnapshot> userEditedTracks,
-        IReadOnlySet<int>? extract = null, bool deleteMovedFiles = false)
+        IReadOnlySet<int>? extract = null, bool deleteMovedFiles = false, bool keepRegion = false)
     {
         var tracks = userEditedTracks.ToList();
         var sidecarByIndex = file.Sidecars().ToDictionary(f => f.Index);
         var deletions = new List<SubtitleFileDeletion>();
         var extracted = extract == null
             ? []
-            : file.ExtractSubtitles(deleteMovedFiles ? new TrackSettings { DeleteMovedSubtitleFiles = true } : null,
+            : file.ExtractSubtitles(
+                new TrackSettings { DeleteMovedSubtitleFiles = deleteMovedFiles, KeepRegionInSubtitleFileNames = keepRegion },
                 tracks.Where(t => extract.Contains(t.Index)).ToList(), 0, deletions);
         tracks.RemoveAll(t => extracted.Any(e => e.Index == t.Index));
 
@@ -1706,6 +1707,7 @@ public static class MediaFileExtensions
         var taken = existing.Select(f => f.FileName(file.Path)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var result = new List<SubtitleExtraction>();
         var own = tracks.Where(t => t.Type == MediaTrackType.Subtitles && t.Index < SubtitleFile.FirstIndex).ToList();
+        var keepRegion = settings is { KeepRegionInSubtitleFileNames: true };
         foreach (var track in own)
         {
             Extract(track, subtitleCount);
@@ -1731,9 +1733,9 @@ public static class MediaFileExtensions
                 return;
             }
 
-            var name = SubtitleSidecars.FileNameFor(file.Path, language, track.IsHearingImpaired, track.IsForced, 0, extension);
+            var name = SubtitleSidecars.FileNameFor(file.Path, language, track.IsHearingImpaired, track.IsForced, 0, extension, keepRegion);
             var replaced = settings is { DeleteMovedSubtitleFiles: true }
-                ? existing.FirstOrDefault(f => f.Matches(language.Name, track.IsForced, track.IsHearingImpaired, extension))
+                ? existing.FirstOrDefault(f => f.Matches(language.Name, track.IsForced, track.IsHearingImpaired, extension, keepRegion))
                 : null;
             if (replaced != null)
             {
@@ -1744,7 +1746,7 @@ public static class MediaFileExtensions
 
             for (var n = 1; taken.Contains(name); n++)
             {
-                name = SubtitleSidecars.FileNameFor(file.Path, language, track.IsHearingImpaired, track.IsForced, n, extension);
+                name = SubtitleSidecars.FileNameFor(file.Path, language, track.IsHearingImpaired, track.IsForced, n, extension, keepRegion);
             }
 
             taken.Add(name);

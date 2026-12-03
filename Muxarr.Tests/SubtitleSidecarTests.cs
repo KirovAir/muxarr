@@ -1,3 +1,4 @@
+using Muxarr.Core.Language;
 using Muxarr.Core.Utilities;
 
 namespace Muxarr.Tests;
@@ -37,6 +38,21 @@ public class SubtitleSidecarTests
         Assert.AreEqual(forced, sidecar.Forced);
         Assert.AreEqual(sdh, sidecar.HearingImpaired);
         Assert.AreEqual(number, sidecar.Number);
+    }
+
+    // The names Bazarr writes for these, and Muxarr has to read its own name back as the same language.
+    [TestMethod]
+    [DataRow("Portuguese (Brazil)", "Movie.pt-BR.srt")]
+    [DataRow("Chinese (Traditional)", "Movie.zh-TW.srt")]
+    [DataRow("Spanish (Latin America)", "Movie.es-MX.srt")]
+    [DataRow("French (Canada)", "Movie.fr-CA.srt")]
+    [DataRow("English", "Movie.en.srt")]
+    public void Keeping_The_Region_Gives_A_Name_That_Reads_Back(string language, string expected)
+    {
+        var name = SubtitleSidecars.FileNameFor(Video, IsoLanguage.Find(language), false, false, 0, "srt", keepRegion: true);
+
+        Assert.AreEqual(expected, name);
+        Assert.AreEqual(language, SubtitleSidecars.Parse(Video, $"/lib/Movie (2024)/{name}")?.Language.Name);
     }
 
     [TestMethod]

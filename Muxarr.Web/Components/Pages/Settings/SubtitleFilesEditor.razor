@@ -23,6 +23,16 @@
                         : "Off: the new file gets a number instead, like Movie.1.en.srt.")
                 </small>
             </div>
+            @if (location == SubtitleLocation.NextToFile)
+            {
+                <div class="form-check form-switch mt-2">
+                    <InputCheckbox id="keepRegionInSubtitleFileNames" class="form-check-input" @bind-Value="Settings.KeepRegionInSubtitleFileNames"/>
+                    <label class="form-check-label" for="keepRegionInSubtitleFileNames">Keep the region in file names</label>
+                    <small class="form-text text-muted d-block">
+                        Movie.pt-BR.srt instead of Movie.pt.srt, like Bazarr. Sonarr and Radarr lose the language when they rename it.
+                    </small>
+                </div>
+            }
         }
     </div>
 }

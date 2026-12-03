@@ -262,6 +262,7 @@ public class CustomConversionEditor
         var video = _tracks.Where(t => t.Type == MediaTrackType.Video);
         var kept = _tracks.Where(t => t.Type != MediaTrackType.Video && _selected.Contains(t.Index));
         var settings = (_appliedProfile ?? _file.Profile)?.SubtitleSettings;
-        return _file.BuildTargetFromCustom(video.Concat(kept).ToList(), _extract, settings?.DeleteMovedSubtitleFiles ?? false);
+        return _file.BuildTargetFromCustom(video.Concat(kept).ToList(), _extract,
+            settings?.DeleteMovedSubtitleFiles ?? false, settings?.KeepRegionInSubtitleFileNames ?? false);
     }
 }

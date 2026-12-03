@@ -137,15 +137,21 @@ public static class SubtitleSidecars
 
     // The arr grammar, so a rename by Sonarr or Radarr gives the name back unchanged.
     public static string FileNameFor(string mediaPath, IsoLanguage language, bool hearingImpaired, bool forced,
-        int number, string extension)
+        int number, string extension, bool keepRegion = false)
     {
         var baseName = System.IO.Path.GetFileNameWithoutExtension(mediaPath);
-        return $"{baseName}{(number > 0 ? $".{number}" : "")}.{WriteTag(language)}" +
+        return $"{baseName}{(number > 0 ? $".{number}" : "")}.{WriteTag(language, keepRegion)}" +
                $"{(hearingImpaired ? ".sdh" : "")}{(forced ? ".forced" : "")}.{extension}";
     }
 
-    public static string WriteTag(IsoLanguage language)
+    public static string WriteTag(IsoLanguage language, bool keepRegion = false)
     {
+        // "pt-BR" is how Bazarr names a regional subtitle; Sonarr and Radarr cannot read it back.
+        if (keepRegion && language.TwoLetterCode?.Split('-') is [var code, var region])
+        {
+            return $"{code}-{region.ToUpperInvariant()}";
+        }
+
         var baseLanguage = language.Base;
         return !string.IsNullOrEmpty(baseLanguage.TwoLetterCode) ? baseLanguage.TwoLetterCode : baseLanguage.ThreeLetterCode ?? "und";
     }

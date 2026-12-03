@@ -62,6 +62,30 @@ public class SubtitleLocationTests
     }
 
     [TestMethod]
+    public void NextToFile_KeepsTheRegionInTheName_OnlyWhenAsked()
+    {
+        var file = Mkv(Video(0), Audio(1), Sub(2, "Portuguese (Brazil)"), Sub(3, "Dutch"));
+        file.SubtitleFiles = [Sidecar("Portuguese")];
+        var profile = MakeProfile(subtitle: new TrackSettings
+        {
+            Location = SubtitleLocation.NextToFile,
+            DeleteMovedSubtitleFiles = true
+        });
+
+        var plain = file.BuildTargetFromProfile(profile);
+        CollectionAssert.AreEqual(new[] { "Movie.pt.srt", "Movie.nl.srt" },
+            plain.ExtractedSubtitles.Select(e => e.FileName).ToArray());
+        Assert.AreEqual("Movie.pt.srt", plain.SubtitleDeletions.Single().FileName);
+
+        // With the region in the name the Portuguese file is another subtitle and stays.
+        profile.SubtitleSettings.KeepRegionInSubtitleFileNames = true;
+        var regional = file.BuildTargetFromProfile(profile);
+        CollectionAssert.AreEqual(new[] { "Movie.pt-BR.srt", "Movie.nl.srt" },
+            regional.ExtractedSubtitles.Select(e => e.FileName).ToArray());
+        Assert.AreEqual(0, regional.SubtitleDeletions.Count);
+    }
+
+    [TestMethod]
     public void NextToFile_NumbersATakenName_OrReplacesItWithDeleteOn()
     {
         var file = Mkv(Video(0), Audio(1), Sub(2, "English"), Sub(3, "English"));

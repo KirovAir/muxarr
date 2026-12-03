@@ -154,11 +154,14 @@ public class SubtitleFile : IMediaTrack
                    SubtitleSidecars.ExtensionFor(track.GetSubtitleCodec()));
     }
 
-    public bool Matches(string language, bool forced, bool hearingImpaired, string? extension)
+    // sameRegion tells "pt-BR" and "pt" apart, for when the file names do too.
+    public bool Matches(string language, bool forced, bool hearingImpaired, string? extension, bool sameRegion = false)
     {
+        var mine = IsoLanguage.Find(LanguageName);
+        var other = IsoLanguage.Find(language);
         return forced == IsForced
                && hearingImpaired == IsHearingImpaired
-               && IsoLanguage.Find(language).Base.Equals(IsoLanguage.Find(LanguageName).Base)
+               && (sameRegion ? other.Equals(mine) : other.Base.Equals(mine.Base))
                && extension == SubtitleSidecars.ExtensionFor(GetCodec());
     }
 
