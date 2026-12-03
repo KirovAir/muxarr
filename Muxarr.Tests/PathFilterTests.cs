@@ -16,6 +16,8 @@ public class PathFilterTests
     [DataRow("/media/@eaDir/thumb.mkv")]
     [DataRow("/media/#recycle/old.mp4")]
     [DataRow("/media/@Recycle/old.mp4")]
+    [DataRow("/media/.recycle/old.mkv")]
+    [DataRow("/media/.Recycle.Bin/old.mkv")]
     [DataRow("/media/.@__thumb/poster.mp4")]
     [DataRow("/media/$RECYCLE.BIN/file.mkv")]
     [DataRow("/media/System Volume Information/file.mkv")]

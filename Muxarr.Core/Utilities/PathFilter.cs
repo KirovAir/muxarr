@@ -25,6 +25,8 @@ public static class PathFilter
         "@eaDir", // Synology
         "#recycle", // Synology
         "@Recycle", // QNAP
+        ".recycle", // Samba
+        ".Recycle.Bin", // Unraid
         ".@__thumb", // QNAP
         "$RECYCLE.BIN", // Windows
         "System Volume Information", // Windows
