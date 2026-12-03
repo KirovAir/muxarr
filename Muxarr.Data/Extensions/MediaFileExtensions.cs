@@ -1441,6 +1441,37 @@ public static class MediaFileExtensions
             return null;
         }
 
+        var name = track.Name ?? "";
+        if (name.Length > 0 && WroteName(track, template, name))
+        {
+            return name;
+        }
+
+        var result = FillTemplate(track, template, name);
+        return string.IsNullOrWhiteSpace(result) ? null : result;
+    }
+
+    // {trackname} takes the name the track has now, so a name this template wrote must not go through it again.
+    private static bool WroteName(IMediaTrack track, string template, string name)
+    {
+        const string marker = "\u0001";
+        if (!template.Contains("{trackname}", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        if (name == FillTemplate(track, template, ""))
+        {
+            return true;
+        }
+
+        // Whatever sits in the token's place has to be the same text each time the token is used.
+        var around = FillTemplate(track, template, marker).Split(marker).Select(Regex.Escape).ToArray();
+        return Regex.IsMatch(name, "^" + around[0] + "(.*)" + string.Join(@"\1", around.Skip(1)) + "$");
+    }
+
+    private static string FillTemplate(IMediaTrack track, string template, string trackName)
+    {
         var iso = IsoLanguage.Find(track.LanguageName);
 
         var result = template
@@ -1451,7 +1482,7 @@ public static class MediaFileExtensions
             .Replace("{variant}", LanguageVariants.PreferredMarker(iso) ?? "", StringComparison.OrdinalIgnoreCase)
             .Replace("{codec}", track.Codec.FormatCodec(), StringComparison.OrdinalIgnoreCase)
             .Replace("{channels}", track.GetChannelLayout() ?? "", StringComparison.OrdinalIgnoreCase)
-            .Replace("{trackname}", track.Name ?? "", StringComparison.OrdinalIgnoreCase)
+            .Replace("{trackname}", trackName, StringComparison.OrdinalIgnoreCase)
             .Replace("{hi}", track.IsHearingImpaired ? "SDH" : "", StringComparison.OrdinalIgnoreCase)
             .Replace("{forced}", track.IsForced ? "Forced" : "", StringComparison.OrdinalIgnoreCase)
             .Replace("{commentary}", track.IsCommentary ? "Commentary" : "", StringComparison.OrdinalIgnoreCase)
@@ -1460,9 +1491,14 @@ public static class MediaFileExtensions
             .Replace("{dub}", track.IsDub ? "Dub" : "", StringComparison.OrdinalIgnoreCase)
             .Replace("{flags}", track.GetFlagLabels(), StringComparison.OrdinalIgnoreCase);
 
+        // An empty token leaves its brackets or its separator behind ("English ()", "English - ").
+        const string separator = @"[-|/\u00B7\u2013\u2014]";
+        result = Regex.Replace(result, @"\(\s*\)|\[\s*\]", " ");
         result = Regex.Replace(result, @"\s{2,}", " ").Trim();
+        result = Regex.Replace(result, $@"(?<=^|\s)({separator})(\s+{separator})+(?=\s|$)", "$1");
+        result = Regex.Replace(result, $@"^({separator}\s+)+|(\s+{separator})+$|^{separator}$", "");
 
-        return string.IsNullOrWhiteSpace(result) ? null : result;
+        return result.Trim();
     }
 
     // {code} favours the two-letter form (FR); languages without one fall back

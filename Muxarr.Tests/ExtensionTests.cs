@@ -216,6 +216,10 @@ public class ExtensionTests
     [DataRow("{code} {variant} {codec} {channels}", "French (Canada)", "Aac", 2, null, "FR-CA VFQ AAC 2.0")]
     [DataRow("{code} {variant} {codec} {channels}", "French", "Ac3", 6, null, "FR AC-3 5.1")]
     [DataRow("{language} {variant}", "Chinese (Hong Kong)", "Srt", 0, null, "Chinese (Hong Kong)")]
+    [DataRow("{language} - {codec} {channels} - {dub}", "English", "Ac3", 6, null, "English - AC-3 5.1")]
+    [DataRow("{language} - {variant} - {codec}", "English", "Srt", 0, null, "English - SRT")]
+    [DataRow("{dub} | {language}", "English", "Srt", 0, null, "English")]
+    [DataRow("{language} ({flags}) [{dub}]", "English", "Srt", 0, null, "English")]
     public void ApplyTrackNameTemplate_ProducesExpectedOutput(
         string template, string language, string codec, int channels, string? trackName, string expected)
     {
@@ -230,6 +234,30 @@ public class ExtensionTests
         };
 
         Assert.AreEqual(expected, track.ApplyTrackNameTemplate(template));
+    }
+
+    // The next scan runs the template over the name it wrote, and that has to change nothing.
+    [TestMethod]
+    [DataRow("{trackname} ({language})", "Surround")]
+    [DataRow("{trackname} {language}", null)]
+    [DataRow("{language} - {trackname}", "Director's cut")]
+    [DataRow("{trackname} / {trackname} ({language})", "Main")]
+    [DataRow("{language} {channels}", "Surround")]
+    public void ApplyTrackNameTemplate_LeavesItsOwnOutputAlone(string template, string? trackName)
+    {
+        var track = new TrackSnapshot
+        {
+            Type = MediaTrackType.Audio,
+            LanguageName = "English",
+            LanguageCode = "eng",
+            Codec = nameof(AudioCodec.Aac),
+            AudioChannels = 6,
+            Name = trackName
+        };
+
+        track.Name = track.ApplyTrackNameTemplate(template);
+
+        Assert.AreEqual(track.Name, track.ApplyTrackNameTemplate(template));
     }
 
     [TestMethod]
