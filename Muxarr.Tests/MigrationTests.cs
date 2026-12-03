@@ -343,6 +343,34 @@ public class MigrationTests : FixtureTestBase
         }
     }
 
+    // The planner compares stored tracks by position, and only SQLite's choice of index keeps them in order.
+    [TestMethod]
+    public async Task SnapshotTracks_LoadInIndexOrder()
+    {
+        var dbPath = TempPath("order.db");
+
+        await using (var context = CreateContext(dbPath))
+        {
+            await MigrateAsync(context, null);
+            context.Add(new MediaSnapshot
+            {
+                CapturedAt = DateTime.UtcNow,
+                // Saved back to front, so the order rows were written in does not pass for file order.
+                Tracks =
+                [
+                    TestData.Sub(4, "French"), TestData.Audio(3, "French"), TestData.Sub(2), TestData.Audio(1),
+                    TestData.Video(0)
+                ]
+            });
+            await context.SaveChangesAsync();
+        }
+
+        await using var fresh = CreateContext(dbPath);
+        var loaded = await fresh.Set<MediaSnapshot>().SingleAsync();
+
+        CollectionAssert.AreEqual(new[] { 0, 1, 2, 3, 4 }, loaded.Tracks.Select(t => t.Index).ToArray());
+    }
+
     [TestMethod]
     public async Task SnapshotNormalization_DropsOldSchema()
     {
