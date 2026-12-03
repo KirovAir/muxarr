@@ -609,6 +609,17 @@
     display: none;
 }
 
+/* ---- Loader ---- */
+
+.mux-loader {
+    background: rgba(255, 255, 255, 0.7);
+    z-index: 1000;
+}
+
+[data-bs-theme="dark"] .mux-loader {
+    background: rgba(13, 13, 26, 0.7);
+}
+
 /* ---- Tooltip (rendered at layout root via TooltipHost) ---- */
 
 /* Centres the tooltip on --x. The outer columns give way first, so it stays on screen at the edges. */

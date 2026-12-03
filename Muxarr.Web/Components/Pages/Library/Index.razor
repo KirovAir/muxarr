@@ -821,7 +821,8 @@
                 await LoadProfileSummaries(context);
             }
 
-            await UpdateList();
+            // A running scan pings every few seconds.
+            await UpdateList(quiet: isScanning);
             StateHasChanged();
         });
     }
