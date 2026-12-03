@@ -64,8 +64,7 @@ public abstract class PaginatedListComponentBase : AuthStateComponent
         await UpdateList();
     }
 
-    // quiet reloads the rows without the loading overlay, for a refresh nobody asked for.
-    protected virtual async Task UpdateList(bool quiet = false)
+    protected virtual async Task UpdateList()
     {
         // A changed filter starts a new result set, where the old page number
         // may point past the end.
@@ -75,11 +74,8 @@ public abstract class PaginatedListComponentBase : AuthStateComponent
             Page = 1;
         }
 
-        if (!quiet)
-        {
-            IsLoading = true;
-            await InvokeStateHasChanged();
-        }
+        IsLoading = true;
+        await InvokeStateHasChanged();
 
         try
         {
