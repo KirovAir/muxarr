@@ -400,6 +400,7 @@ public class MediaConverterService(
         // Prevents stale snapshots from a previous conversion or outdated scan.
         // The version the plan and the copy are made from. Checked again right before the swap.
         var source = FileStamp.Of(conversion.MediaFile.Path);
+        var queuedSize = conversion.SizeBefore;
         await scanner.ScanMediaFile(conversion.MediaFile, true, context, conversion.MediaFile.Profile);
 
         if (conversion.MediaFile.HasScanWarning)
@@ -427,11 +428,14 @@ public class MediaConverterService(
                 .Select(t => t.Index)
                 .ToList();
 
-            if (missingTracks.Count > 0)
+            // A replaced file can have other tracks under the same numbers, so the plan no longer says what the user picked.
+            var replaced = conversion.MediaFile.Size != queuedSize;
+            if (missingTracks.Count > 0 || replaced)
             {
                 conversion.Log(
                     $"Source file has changed since this custom conversion was queued. " +
-                    $"Missing or changed tracks: {string.Join(", ", missingTracks)}. Requeue the conversion to pick fresh tracks.",
+                    (missingTracks.Count > 0 ? $"Missing or changed tracks: {string.Join(", ", missingTracks)}. " : "") +
+                    "Requeue the conversion to pick fresh tracks.",
                     logger, true);
                 conversion.State = ConversionState.Failed;
                 context.Update(conversion);

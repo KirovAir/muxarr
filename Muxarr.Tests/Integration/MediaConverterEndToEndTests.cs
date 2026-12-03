@@ -625,6 +625,23 @@ public class MediaConverterEndToEndTests : IntegrationTestBase
         FileAssertions.AssertNoStrayArtifacts(TempDir, Path.GetFileName(path));
     }
 
+    // An upgrade can land between queueing and converting, with other tracks under the same numbers.
+    [TestMethod]
+    public async Task CustomConversion_FileReplacedAfterQueueing_Fails()
+    {
+        var path = CopyFixture("test.mkv");
+        var profile = await Fixture.SeedProfile();
+        var file = await Fixture.ScanAndPersist(path, profile);
+        var conversion = await Fixture.SeedConversion(file, file.BuildTargetFromCustom(file.Snapshot.Tracks.ToSnapshots()), true);
+
+        // Same track numbers and types, which is all the track check can see.
+        await File.AppendAllBytesAsync(path, new byte[1024]);
+        await Fixture.Converter.RunAsync(CancellationToken.None);
+
+        var result = await Fixture.AssertStateAsync(conversion.Id, ConversionState.Failed);
+        StringAssert.Contains(result.LogText(), "Source file has changed");
+    }
+
     [TestMethod]
     public async Task CustomConversion_StaleTarget_FailsWithClearMessage()
     {
