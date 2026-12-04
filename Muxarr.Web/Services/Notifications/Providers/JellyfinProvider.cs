@@ -1,3 +1,5 @@
+using System.Net.Http.Json;
+using System.Text.Json;
 using Muxarr.Web.Components.Shared;
 
 namespace Muxarr.Web.Services.Notifications.Providers;
@@ -20,6 +22,10 @@ public class JellyfinSettings
         HelpText =
             "Re-fetches all metadata and images instead of only what's missing. Slower; only applies when a Library Item ID is set.")]
     public bool FullMetadataRefresh { get; set; }
+
+    [Field("Refresh only the converted file", Type = FieldType.Checkbox,
+        HelpText = "Jellyfin rescans just that file. It has to see the file under the same path as Muxarr.")]
+    public bool RefreshFileOnly { get; set; }
 }
 
 public class JellyfinProvider : NotificationProvider<JellyfinSettings>
@@ -33,8 +39,11 @@ public class JellyfinProvider : NotificationProvider<JellyfinSettings>
             throw new InvalidOperationException("Jellyfin API Key is required.");
         }
 
-        using var request = new HttpRequestMessage(HttpMethod.Post,
-            BuildRefreshUrl(s.ServerUrl, s.LibraryItemId, s.FullMetadataRefresh));
+        // A test or a finished queue has no file, so those refresh as before.
+        using var request = s.RefreshFileOnly && !string.IsNullOrWhiteSpace(payload.FilePath)
+            ? BuildFileUpdatedRequest(s.ServerUrl, payload.FilePath)
+            : new HttpRequestMessage(HttpMethod.Post,
+                BuildRefreshUrl(s.ServerUrl, s.LibraryItemId, s.FullMetadataRefresh));
 
         // Modern Jellyfin auth. The legacy X-Emby-Token header still works on 10.11.x but the
         // DisableLegacyAuthorization migration in Jellyfin master will flip it off on upgrade.
@@ -64,5 +73,21 @@ public class JellyfinProvider : NotificationProvider<JellyfinSettings>
         var mode = fullMetadataRefresh ? "FullRefresh" : "Default";
         return $"{baseUrl}/Items/{Uri.EscapeDataString(libraryItemId.Trim())}/Refresh"
                + $"?metadataRefreshMode={mode}&imageRefreshMode={mode}";
+    }
+
+    // The call Sonarr and Radarr make after an import. Jellyfin finds the item by its path.
+    private static HttpRequestMessage BuildFileUpdatedRequest(string serverUrl, string path)
+    {
+        if (string.IsNullOrWhiteSpace(serverUrl))
+        {
+            throw new InvalidOperationException("Server URL is required.");
+        }
+
+        var body = new { Updates = new[] { new { Path = path, UpdateType = "Modified" } } };
+        return new HttpRequestMessage(HttpMethod.Post, $"{serverUrl.TrimEnd('/')}/Library/Media/Updated")
+        {
+            // Plain options keep the names as Jellyfin's API spells them.
+            Content = JsonContent.Create(body, options: new JsonSerializerOptions())
+        };
     }
 }
