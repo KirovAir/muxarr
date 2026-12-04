@@ -5,7 +5,7 @@
         <Nullable>enable</Nullable>
         <ImplicitUsings>enable</ImplicitUsings>
         <DockerDefaultTargetOS>Linux</DockerDefaultTargetOS>
-        <Version>0.9.21</Version>
+        <Version>0.9.22</Version>
     </PropertyGroup>
 
     <ItemGroup>
