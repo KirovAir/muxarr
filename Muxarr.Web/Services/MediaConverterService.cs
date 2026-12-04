@@ -973,6 +973,16 @@ public class MediaConverterService(
 
         OutputValidator.ValidateOrThrow(probed, conversion.MediaFile!, conversion.ConversionPlan, measuredEnds);
 
+        // The source is probed here, by the same ffprobe as the output, so the two read alike.
+        var sourceProbe = await FFmpeg.GetStreamInfo(conversion.MediaFile!.Path);
+        if (sourceProbe.Result == null)
+        {
+            throw new Exception(
+                $"Could not probe the source to compare its video with the output. Error: {sourceProbe.Error?.Trim()}");
+        }
+
+        OutputValidator.ValidateVideoSignalling(probe.Result, sourceProbe.Result, conversion.ConversionPlan);
+
         conversion.Log("Validation of new file is ok!", logger);
         await Fault("validated");
         ConverterStateChanged?.Invoke(new ConverterProgressEvent(conversion));

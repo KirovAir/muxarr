@@ -1,4 +1,5 @@
 using Muxarr.Core.Extensions;
+using Muxarr.Core.FFmpeg;
 using Muxarr.Core.Models;
 using Muxarr.Data.Entities;
 using Muxarr.Data.Extensions;
@@ -68,6 +69,23 @@ public static class OutputValidator
         if (target.HasChapters == false && actual.Snapshot.HasChapters)
         {
             throw new Exception("Output still has chapters; removal did not apply.");
+        }
+    }
+
+    // The video is copied as it is, so what marks it as HDR or Dolby Vision has to come out as it went in.
+    public static void ValidateVideoSignalling(FFprobeResult actual, FFprobeResult source, ConversionPlan target)
+    {
+        var output = actual.Streams.Where(s => s.CodecType == "video" && s.Disposition?.AttachedPic != 1).ToList();
+        var kept = target.Tracks.Where(t => t.Type == MediaTrackType.Video).ToList();
+        for (var i = 0; i < kept.Count && i < output.Count; i++)
+        {
+            var before = source.Streams.FirstOrDefault(s => s.Index == kept[i].Index);
+            var lost = before?.HdrSignalling().Except(output[i].HdrSignalling()).ToList();
+            if (lost is { Count: > 0 })
+            {
+                throw new Exception(
+                    $"The source video has {string.Join(", ", lost)} and the output does not. Refusing to replace the original.");
+            }
         }
     }
 

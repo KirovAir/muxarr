@@ -1,4 +1,6 @@
+using Muxarr.Core.FFmpeg;
 using Muxarr.Core.Models;
+using Muxarr.Core.Utilities;
 using Muxarr.Data.Entities;
 using Muxarr.Web.Services;
 
@@ -443,5 +445,61 @@ public class OutputValidatorTests
             OutputValidator.ValidateOrThrow(actual, source, target));
 
         StringAssert.Contains(ex.Message, "chapters");
+    }
+
+    // --- HDR and Dolby Vision signalling survives the remux ---
+
+    private const string Mastering = """{"side_data_type":"Mastering display metadata","max_luminance":"1000/1"}""";
+
+    private static string DolbyVision(int profile, int enhancementLayer)
+    {
+        return $$"""{"side_data_type":"DOVI configuration record","dv_profile":{{profile}},"dv_level":6,"rpu_present_flag":1,"el_present_flag":{{enhancementLayer}},"bl_present_flag":1,"dv_bl_signal_compatibility_id":1}""";
+    }
+
+    // One video stream per entry: its transfer and its side data. Stream indexes follow the order.
+    private static FFprobeResult Probe(params (string Transfer, string[] SideData)[] videos)
+    {
+        var streams = videos.Select((v, i) =>
+            $$"""{"index":{{i}},"codec_type":"video","color_transfer":"{{v.Transfer}}","side_data_list":[{{string.Join(",", v.SideData)}}]}""");
+        return JsonHelper.Deserialize<FFprobeResult>($$"""{"streams":[{{string.Join(",", streams)}}]}""")!;
+    }
+
+    private static ConversionPlan KeepingVideo(params int[] indexes)
+    {
+        return new ConversionPlan { Tracks = indexes.Select(i => new TrackPlan { Index = i, Type = MediaTrackType.Video }).ToList() };
+    }
+
+    [TestMethod]
+    public void VideoSignalling_Kept_Passes()
+    {
+        var source = Probe(("smpte2084", [Mastering, DolbyVision(7, 1)]));
+        var actual = Probe(("smpte2084", [DolbyVision(7, 1), Mastering]));
+
+        OutputValidator.ValidateVideoSignalling(actual, source, KeepingVideo(0));
+    }
+
+    [TestMethod]
+    public void VideoSignalling_OfADroppedTrack_IsNotMissed()
+    {
+        var source = Probe(("smpte2084", [DolbyVision(8, 0)]), ("bt709", []));
+        var actual = Probe(("bt709", []));
+
+        OutputValidator.ValidateVideoSignalling(actual, source, KeepingVideo(1));
+    }
+
+    [TestMethod]
+    [DataRow("smpte2084", false, 7, 1, "Dolby Vision profile 7.1 level 6 with enhancement layer", DisplayName = "Record gone")]
+    [DataRow("smpte2084", true, 7, 0, "with enhancement layer", DisplayName = "Enhancement layer flag gone")]
+    [DataRow("smpte2084", true, 8, 1, "Dolby Vision profile 7.1", DisplayName = "Another profile")]
+    [DataRow("bt709", true, 7, 1, "HDR (PQ)", DisplayName = "Transfer gone")]
+    public void VideoSignalling_Lost_Throws(string transfer, bool record, int profile, int enhancementLayer, string expected)
+    {
+        var source = Probe(("smpte2084", [Mastering, DolbyVision(7, 1)]));
+        var actual = Probe((transfer, record ? [Mastering, DolbyVision(profile, enhancementLayer)] : [Mastering]));
+
+        var ex = Assert.ThrowsExactly<Exception>(() =>
+            OutputValidator.ValidateVideoSignalling(actual, source, KeepingVideo(0)));
+
+        StringAssert.Contains(ex.Message, expected);
     }
 }

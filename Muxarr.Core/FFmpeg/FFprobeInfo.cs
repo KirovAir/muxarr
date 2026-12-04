@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace Muxarr.Core.FFmpeg;
@@ -56,6 +57,47 @@ public class FFprobeStream
     /// </summary>
     [JsonPropertyName("tags")]
     public Dictionary<string, string>? Tags { get; set; }
+
+    [JsonPropertyName("color_transfer")]
+    public string? ColorTransfer { get; set; }
+
+    // What the container says beside the stream: the Dolby Vision record, HDR mastering data.
+    [JsonPropertyName("side_data_list")]
+    public List<Dictionary<string, JsonElement>>? SideData { get; set; }
+
+    // Everything that marks this video as HDR or Dolby Vision, worded for a log line.
+    public List<string> HdrSignalling()
+    {
+        var result = new List<string>();
+        if (ColorTransfer is "smpte2084" or "arib-std-b67")
+        {
+            result.Add(ColorTransfer == "smpte2084" ? "HDR (PQ)" : "HDR (HLG)");
+        }
+
+        foreach (var data in SideData ?? [])
+        {
+            string Value(string key) => data.TryGetValue(key, out var value) ? value.ToString() : "?";
+
+            switch (Value("side_data_type"))
+            {
+                case "DOVI configuration record":
+                    result.Add($"Dolby Vision profile {Value("dv_profile")}.{Value("dv_bl_signal_compatibility_id")}"
+                               + $" level {Value("dv_level")}"
+                               + (Value("el_present_flag") == "1" ? " with enhancement layer" : "")
+                               + (Value("rpu_present_flag") == "1" ? "" : " without RPU")
+                               + (Value("bl_present_flag") == "1" ? "" : " without base layer"));
+                    break;
+                case "Mastering display metadata":
+                    result.Add("HDR mastering display data");
+                    break;
+                case "Content light level metadata":
+                    result.Add("HDR content light level data");
+                    break;
+            }
+        }
+
+        return result;
+    }
 }
 
 public class FFprobeDisposition
