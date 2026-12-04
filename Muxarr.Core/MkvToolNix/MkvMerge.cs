@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using Muxarr.Core.Models;
 using Muxarr.Core.Utilities;
 
@@ -56,13 +55,13 @@ public static class MkvMerge
     }
 
     public static async Task<ProcessResult> Remux(string input, string output, ConversionPlan delta,
-        Action<string, int>? onProgress = null, TimeSpan? timeout = null)
+        Action<string, int>? onProgress = null, TimeSpan? timeout = null, CancellationToken cancel = default)
     {
         var command = BuildRemuxCommand(input, output, delta);
 
         var lastProgress = 0;
         return await ProcessExecutor.ExecuteProcessAsync(MkvMergeExecutable, command, timeout,
-            OnOutputLine);
+            OnOutputLine, cancel: cancel);
 
         void OnOutputLine(string line, bool error)
         {
@@ -198,31 +197,10 @@ public static class MkvMerge
         return command;
     }
 
-    public static void KillExistingProcesses()
+    // Only the ones this install started.
+    public static void KillOwnProcesses()
     {
-        var processes = Process.GetProcesses().Where(p =>
-        {
-            try
-            {
-                return string.Equals(p.ProcessName, MkvMergeExecutable, StringComparison.CurrentCultureIgnoreCase);
-            }
-            catch (Exception)
-            {
-                return false;
-            }
-        }).ToList();
-
-        foreach (var process in processes)
-        {
-            try
-            {
-                process.Kill();
-            }
-            finally
-            {
-                process.Dispose();
-            }
-        }
+        ProcessLedger.Kill(MkvMergeExecutable);
     }
 
     public static bool IsHearingImpaired(this Track track)

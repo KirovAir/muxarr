@@ -1,5 +1,5 @@
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
-// MkvMerge.KillExistingProcesses / FFmpeg.KillExistingProcesses enumerate by
-// process name across the whole OS, so parallel test runs aren't safe.
+// A cancel stops every ffmpeg and mkvmerge this process started, so a test
+// running beside it would lose its tools.
 [assembly: DoNotParallelize]

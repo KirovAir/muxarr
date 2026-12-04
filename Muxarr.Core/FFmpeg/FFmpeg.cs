@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using Muxarr.Core.Models;
@@ -131,7 +130,7 @@ public static class FFmpeg
 
     public static async Task<ProcessResult> Remux(string input, string output, ConversionPlan delta,
         long sourceDurationMs = 0, Action<string, int>? onProgress = null, TimeSpan? timeout = null,
-        long? trimToMs = null)
+        long? trimToMs = null, CancellationToken cancel = default)
     {
         if (string.IsNullOrEmpty(input))
         {
@@ -167,7 +166,7 @@ public static class FFmpeg
             GetTrackNames(info.Result), colour);
 
         // A trimmed output stops at the cut, so that is what progress runs to.
-        return await ExecuteAsync(args, trimToMs ?? sourceDurationMs, onProgress, timeout);
+        return await ExecuteAsync(args, trimToMs ?? sourceDurationMs, onProgress, timeout, cancel);
     }
 
     // Cover art: video streams with the attached_pic disposition. They are not tracks, so the
@@ -358,7 +357,7 @@ public static class FFmpeg
     }
 
     public static async Task<ProcessResult> ExecuteAsync(string arguments, long durationMs,
-        Action<string, int>? onProgress = null, TimeSpan? timeout = null)
+        Action<string, int>? onProgress = null, TimeSpan? timeout = null, CancellationToken cancel = default)
     {
         var lastProgress = 0;
 
@@ -366,7 +365,7 @@ public static class FFmpeg
             FfmpegExecutable,
             arguments,
             timeout ?? TimeSpan.FromMinutes(60),
-            OnOutputLine);
+            OnOutputLine, cancel: cancel);
 
         void OnOutputLine(string line, bool isError)
         {
@@ -384,31 +383,9 @@ public static class FFmpeg
         }
     }
 
-    public static void KillExistingProcesses()
+    // Only the ones this install started.
+    public static void KillOwnProcesses()
     {
-        var processes = Process.GetProcesses().Where(p =>
-        {
-            try
-            {
-                return string.Equals(p.ProcessName, FfmpegExecutable, StringComparison.CurrentCultureIgnoreCase)
-                       || string.Equals(p.ProcessName, FfprobeExecutable, StringComparison.CurrentCultureIgnoreCase);
-            }
-            catch (Exception)
-            {
-                return false;
-            }
-        }).ToList();
-
-        foreach (var process in processes)
-        {
-            try
-            {
-                process.Kill();
-            }
-            finally
-            {
-                process.Dispose();
-            }
-        }
+        ProcessLedger.Kill(FfmpegExecutable, FfprobeExecutable);
     }
 }

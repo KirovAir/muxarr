@@ -10,7 +10,7 @@ public static class SubtitleExtractor
     public record Request(int Index, SubtitleCodec Codec, string OutputPath);
 
     public static async Task<ProcessResult> Extract(string input, bool matroska, IReadOnlyList<Request> requests,
-        TimeSpan? timeout = null)
+        TimeSpan? timeout = null, CancellationToken cancel = default)
     {
         if (requests.Count == 0)
         {
@@ -21,13 +21,13 @@ public static class SubtitleExtractor
         {
             var tracks = string.Join(" ", requests.Select(r => $"{r.Index}:\"{r.OutputPath}\""));
             return await ProcessExecutor.ExecuteProcessAsync(MkvExtractExecutable,
-                $"\"{input}\" tracks {tracks}", timeout ?? TimeSpan.FromMinutes(10));
+                $"\"{input}\" tracks {tracks}", timeout ?? TimeSpan.FromMinutes(10), cancel: cancel);
         }
 
         var outputs = string.Join(" ", requests.Select(r =>
             $"-map 0:{r.Index} -c:s {FFmpegFormat(r.Codec)} -f {FFmpegFormat(r.Codec)} \"{r.OutputPath}\""));
         return await ProcessExecutor.ExecuteProcessAsync("ffmpeg",
-            $"-v error -y -i \"{input}\" {outputs}", timeout ?? TimeSpan.FromMinutes(10));
+            $"-v error -y -i \"{input}\" {outputs}", timeout ?? TimeSpan.FromMinutes(10), cancel: cancel);
     }
 
     // mkvextract shares mkvmerge's exit codes: 0 ok, 1 warnings, 2 error.

@@ -34,7 +34,8 @@ public class ProcessExecutor
         TimeSpan? timeout = null,
         Action<string, bool>? onOutputLine = null,
         IReadOnlyList<string>? argumentList = null,
-        IReadOnlyDictionary<string, string>? environment = null)
+        IReadOnlyDictionary<string, string>? environment = null,
+        CancellationToken cancel = default)
     {
         using var process = new Process();
         process.StartInfo = new ProcessStartInfo
@@ -91,34 +92,55 @@ public class ProcessExecutor
         };
 
         process.Start();
-        process.BeginOutputReadLine();
-        process.BeginErrorReadLine();
-
-        using var cts = new CancellationTokenSource();
-
-        var timeoutTask = Task.Delay(timeout.Value, cts.Token);
-        var processTask = process.WaitForExitAsync(cts.Token);
-
-        var completedTask = await Task.WhenAny(processTask, timeoutTask);
-        var timedOut = completedTask == timeoutTask;
-
-        if (timedOut)
+        ProcessLedger.Add(process);
+        try
         {
-            process.Kill(true);
+            // The caller reads the token itself once the process is gone.
+            await using var stop = cancel.Register(() =>
+            {
+                try
+                {
+                    process.Kill(true);
+                }
+                catch (Exception)
+                {
+                    // It had already ended.
+                }
+            });
+
+            process.BeginOutputReadLine();
+            process.BeginErrorReadLine();
+
+            using var cts = new CancellationTokenSource();
+
+            var timeoutTask = Task.Delay(timeout.Value, cts.Token);
+            var processTask = process.WaitForExitAsync(cts.Token);
+
+            var completedTask = await Task.WhenAny(processTask, timeoutTask);
+            var timedOut = completedTask == timeoutTask;
+
+            if (timedOut)
+            {
+                process.Kill(true);
+            }
+
+            await process.WaitForExitAsync(cts.Token);
+
+            await cts.CancelAsync(); // Cancel possible leftover timeoutTask.
+
+            var exitCode = timedOut ? -1 : process.ExitCode;
+            return new ProcessResult
+            {
+                Output = outputBuilder.ToString(),
+                Error = errorBuilder.ToString(),
+                TimedOut = timedOut,
+                ExitCode = exitCode
+            };
         }
-
-        await process.WaitForExitAsync(cts.Token);
-
-        await cts.CancelAsync(); // Cancel possible leftover timeoutTask.
-
-        var exitCode = timedOut ? -1 : process.ExitCode;
-        return new ProcessResult
+        finally
         {
-            Output = outputBuilder.ToString(),
-            Error = errorBuilder.ToString(),
-            TimedOut = timedOut,
-            ExitCode = exitCode
-        };
+            ProcessLedger.Remove(process.Id);
+        }
     }
 }
 

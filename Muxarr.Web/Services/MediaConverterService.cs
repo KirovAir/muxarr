@@ -81,8 +81,8 @@ public class MediaConverterService(
             {
                 logger.LogInformation("Cancelling current conversion");
                 _currentConversionCts.Cancel();
-                MkvMerge.KillExistingProcesses();
-                FFmpeg.KillExistingProcesses();
+                MkvMerge.KillOwnProcesses();
+                FFmpeg.KillOwnProcesses();
             }
         }
         catch (ObjectDisposedException)
@@ -597,8 +597,8 @@ public class MediaConverterService(
         }
         catch (OperationCanceledException)
         {
-            MkvMerge.KillExistingProcesses();
-            FFmpeg.KillExistingProcesses();
+            MkvMerge.KillOwnProcesses();
+            FFmpeg.KillOwnProcesses();
             conversion.Log("Conversion was cancelled.", logger);
             conversion.State = ConversionState.Cancelled;
             await context.SaveChangesAsync();
@@ -751,7 +751,7 @@ public class MediaConverterService(
         conversion.Log($"Extracting {requests.Count} subtitle track(s) to files..", logger);
         await context.SaveChangesAsync(token);
 
-        var result = await SubtitleExtractor.Extract(mediaFile.Path, matroska, requests, timeout);
+        var result = await SubtitleExtractor.Extract(mediaFile.Path, matroska, requests, timeout, token);
         token.ThrowIfCancellationRequested();
         if (!SubtitleExtractor.IsSuccess(result, matroska))
         {
@@ -835,7 +835,7 @@ public class MediaConverterService(
                 }
 
                 reportProgress(progress);
-            }, timeout);
+            }, timeout, token);
 
         token.ThrowIfCancellationRequested();
 
@@ -903,7 +903,7 @@ public class MediaConverterService(
 
                 reportProgress(progress);
             },
-            timeout, trimToMs);
+            timeout, trimToMs, token);
 
         token.ThrowIfCancellationRequested();
 
@@ -1136,9 +1136,11 @@ public class MediaConverterService(
 
     private async Task CleanupLeftoverConversions(AppDbContext context, CancellationToken token)
     {
-        // Kill off any lingering processes after a crash maybe.
-        MkvMerge.KillExistingProcesses();
-        FFmpeg.KillExistingProcesses();
+        // What an earlier run of this install left behind after a crash. Anyone else's ffmpeg is not ours to stop.
+        ProcessLedger.Open(ProcessLedger.FileFor(context.Database.GetDbConnection().DataSource,
+            $"{context.Database.GetConnectionString()}|{Directory.GetCurrentDirectory()}"));
+        MkvMerge.KillOwnProcesses();
+        FFmpeg.KillOwnProcesses();
 
         var stuckConversions = await context.MediaConversions
             .Include(x => x.MediaFile)
