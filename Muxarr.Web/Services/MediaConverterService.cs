@@ -1270,7 +1270,8 @@ public class MediaConverterService(
             }
         }
 
-        foreach (var line in SubtitleFile.RestoreRegions(conversion.MediaFile.SubtitleFiles, newPath))
+        foreach (var line in SubtitleFile.RestoreRegions(
+                     conversion.MediaFile.Profile?.SubtitleSettings, conversion.MediaFile.SubtitleFiles, newPath))
         {
             conversion.Log(line, logger);
         }

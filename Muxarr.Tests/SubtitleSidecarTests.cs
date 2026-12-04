@@ -156,7 +156,7 @@ public class SubtitleSidecarTests
             File.WriteAllText(Path.Combine(dir, "New.mkv"), "");
             File.Move(Path.Combine(dir, before), Path.Combine(dir, mangled));
 
-            var log = SubtitleFile.RestoreRegions(recorded, Path.Combine(dir, "New.mkv"));
+            var log = SubtitleFile.RestoreRegions(KeepRegion, recorded, Path.Combine(dir, "New.mkv"));
 
             Assert.IsTrue(File.Exists(Path.Combine(dir, restored)), restored);
             Assert.IsFalse(File.Exists(Path.Combine(dir, mangled)), mangled);
@@ -174,7 +174,7 @@ public class SubtitleSidecarTests
             File.Move(Path.Combine(dir, "Movie.pt-BR.srt"), Path.Combine(dir, "New.BR.pt.srt"));
             File.WriteAllText(Path.Combine(dir, "New.pt-BR.srt"), "bazarr");
 
-            var log = SubtitleFile.RestoreRegions(recorded, Path.Combine(dir, "New.mkv"));
+            var log = SubtitleFile.RestoreRegions(KeepRegion, recorded, Path.Combine(dir, "New.mkv"));
 
             Assert.AreEqual("bazarr", File.ReadAllText(Path.Combine(dir, "New.pt-BR.srt")));
             Assert.IsTrue(File.Exists(Path.Combine(dir, "New.BR.pt.srt")));
@@ -192,7 +192,7 @@ public class SubtitleSidecarTests
             File.Move(Path.Combine(dir, "Movie.hi.srt"), Path.Combine(dir, "New.hi.srt"));
             File.Delete(Path.Combine(dir, "Movie.pt-BR.hi.srt"));
 
-            var log = SubtitleFile.RestoreRegions(recorded, Path.Combine(dir, "New.mkv"));
+            var log = SubtitleFile.RestoreRegions(KeepRegion, recorded, Path.Combine(dir, "New.mkv"));
 
             Assert.AreEqual(0, log.Count);
             Assert.IsTrue(File.Exists(Path.Combine(dir, "New.hi.srt")));
@@ -208,7 +208,7 @@ public class SubtitleSidecarTests
             var recorded = Recorded(dir, "Movie.pt-BR.hi.srt", "Movie.zh-TW.hi.srt");
             File.Move(Path.Combine(dir, "Movie.pt-BR.hi.srt"), Path.Combine(dir, "New.hi.srt"));
 
-            var log = SubtitleFile.RestoreRegions(recorded, Path.Combine(dir, "New.mkv"));
+            var log = SubtitleFile.RestoreRegions(KeepRegion, recorded, Path.Combine(dir, "New.mkv"));
 
             Assert.AreEqual(0, log.Count);
             Assert.IsTrue(File.Exists(Path.Combine(dir, "New.hi.srt")));
@@ -223,12 +223,34 @@ public class SubtitleSidecarTests
             var recorded = Recorded(dir, "Movie.en.srt");
             File.WriteAllText(Path.Combine(dir, "New.BR.pt.srt"), "");
 
-            var log = SubtitleFile.RestoreRegions(recorded, Path.Combine(dir, "New.mkv"));
+            var log = SubtitleFile.RestoreRegions(KeepRegion, recorded, Path.Combine(dir, "New.mkv"));
 
             Assert.AreEqual(0, log.Count);
             Assert.IsTrue(File.Exists(Path.Combine(dir, "New.BR.pt.srt")));
         });
     }
+
+    // Off, the arr's names stay as upstream leaves them.
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(null)]
+    public void Restore_Regions_Only_With_Keep_Region_On(bool? keepRegion)
+    {
+        InDirectory(dir =>
+        {
+            var recorded = Recorded(dir, "Movie.pt-BR.srt");
+            File.Move(Path.Combine(dir, "Movie.pt-BR.srt"), Path.Combine(dir, "New.BR.pt.srt"));
+            var settings = keepRegion == null ? null : new TrackSettings { KeepRegionInSubtitleFileNames = false };
+
+            var log = SubtitleFile.RestoreRegions(settings, recorded, Path.Combine(dir, "New.mkv"));
+
+            Assert.AreEqual(0, log.Count);
+            Assert.IsTrue(File.Exists(Path.Combine(dir, "New.BR.pt.srt")));
+            Assert.IsFalse(File.Exists(Path.Combine(dir, "New.pt-BR.srt")));
+        });
+    }
+
+    private static readonly TrackSettings KeepRegion = new() { KeepRegionInSubtitleFileNames = true };
 
     private static List<SubtitleFile> Recorded(string dir, params string[] names)
     {

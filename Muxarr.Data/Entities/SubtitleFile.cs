@@ -121,13 +121,15 @@ public class SubtitleFile : IMediaTrack
     }
 
     // After the arr renamed the video, gives regional sidecars it renamed the name they had before.
-    // Only names that one recorded sidecar can come back as, and only when the name is free.
-    public static List<string> RestoreRegions(IReadOnlyList<SubtitleFile> recorded, string mediaPath)
+    // Only with "Keep the region in file names" on, only names that one recorded sidecar can come
+    // back as, and only when the name is free.
+    public static List<string> RestoreRegions(TrackSettings? settings, IReadOnlyList<SubtitleFile> recorded,
+        string mediaPath)
     {
         var directory = Path.GetDirectoryName(mediaPath) ?? string.Empty;
         var baseName = Path.GetFileNameWithoutExtension(mediaPath);
         var log = new List<string>();
-        if (!Directory.Exists(directory))
+        if (settings is not { KeepRegionInSubtitleFileNames: true } || !Directory.Exists(directory))
         {
             return log;
         }
