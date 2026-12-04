@@ -7,7 +7,9 @@ using Muxarr.Web.Services;
 
 namespace Muxarr.Tests.Integration;
 
+// The fault hook is one for the whole process, so any conversion running beside this would trip it.
 [TestClass]
+[DoNotParallelize]
 public class SubtitleLocationIntegrationTests : IntegrationTestBase
 {
     private const string TwoCues = "1\n00:00:01,000 --> 00:00:02,000\nHallo\n\n2\n00:00:03,000 --> 00:00:04,000\nWereld\n";

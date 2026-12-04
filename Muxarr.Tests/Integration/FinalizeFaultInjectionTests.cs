@@ -14,7 +14,9 @@ namespace Muxarr.Tests.Integration;
 /// is not covered here. Every row must leave the video playable under its own
 /// name with no temp or backup file left.
 /// </summary>
+// The fault hook is one for the whole process, so any conversion running beside this would trip it.
 [TestClass]
+[DoNotParallelize]
 public class FinalizeFaultInjectionTests : IntegrationTestBase
 {
     [TestCleanup]

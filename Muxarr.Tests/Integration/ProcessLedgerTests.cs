@@ -11,7 +11,7 @@ public class ProcessLedgerTests
     // -re paces it in real time, so it is still there five minutes from now unless something stops it.
     private const string Idle = "-nostdin -v error -re -f lavfi -i anullsrc -t 300 -f null -";
 
-    // An ffmpeg Muxarr did not start, like one a user or another app is running.
+    // An ffmpeg this run did not start: one left by an earlier run, or someone else's.
     private static Process StartElsewhere()
     {
         return Process.Start(new ProcessStartInfo("ffmpeg", Idle) { UseShellExecute = false })!;
@@ -23,29 +23,6 @@ public class ProcessLedgerTests
         var started = process.StartTime.ToUniversalTime() + startOffset;
         File.WriteAllText(file, $"{process.Id}|{started.Ticks}|{process.ProcessName}\n");
         return file;
-    }
-
-    [TestMethod]
-    public async Task Kill_StopsWhatMuxarrStarted_AndLeavesTheRest()
-    {
-        using var elsewhere = StartElsewhere();
-        try
-        {
-            var ours = ProcessExecutor.ExecuteProcessAsync("ffmpeg", Idle, TimeSpan.FromMinutes(5));
-
-            for (var i = 0; i < 100 && !ours.IsCompleted; i++)
-            {
-                FFmpeg.KillOwnProcesses();
-                await Task.Delay(100);
-            }
-
-            Assert.IsTrue(ours.IsCompleted, "the ffmpeg Muxarr started must be stopped");
-            Assert.IsFalse(elsewhere.HasExited, "an ffmpeg Muxarr did not start must keep running");
-        }
-        finally
-        {
-            elsewhere.Kill();
-        }
     }
 
     [TestMethod]
@@ -62,18 +39,17 @@ public class ProcessLedgerTests
     }
 
     [TestMethod]
-    public void Kill_StopsWhatAnEarlierRunLeftBehind()
+    public void Recover_StopsWhatAnEarlierRunLeftBehind()
     {
         using var orphan = StartElsewhere();
         try
         {
             var file = LedgerFile(orphan, TimeSpan.Zero);
-            ProcessLedger.Open(file);
 
-            FFmpeg.KillOwnProcesses();
+            ProcessLedger.Recover(file, FFmpeg.FfmpegExecutable);
 
             Assert.IsTrue(orphan.WaitForExit(5000), "a process from the ledger of an earlier run must be stopped");
-            Assert.IsFalse(File.Exists(file), "an empty ledger leaves no file");
+            Assert.IsFalse(File.Exists(file) && File.ReadAllText(file).Contains($"{orphan.Id}|"), "and is off the list");
         }
         finally
         {
@@ -85,14 +61,12 @@ public class ProcessLedgerTests
     }
 
     [TestMethod]
-    public void Kill_LeavesAProcessThatOnlySharesTheId()
+    public void Recover_LeavesAProcessThatOnlySharesTheId()
     {
         using var reused = StartElsewhere();
         try
         {
-            ProcessLedger.Open(LedgerFile(reused, TimeSpan.FromMinutes(-10)));
-
-            FFmpeg.KillOwnProcesses();
+            ProcessLedger.Recover(LedgerFile(reused, TimeSpan.FromMinutes(-10)), FFmpeg.FfmpegExecutable);
 
             Assert.IsFalse(reused.WaitForExit(1000), "same id and name but another start time is someone else's process");
         }

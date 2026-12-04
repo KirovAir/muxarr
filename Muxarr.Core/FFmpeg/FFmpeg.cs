@@ -10,8 +10,8 @@ namespace Muxarr.Core.FFmpeg;
 // -disposition for target state. -c copy keeps every stream byte-identical.
 public static class FFmpeg
 {
-    internal const string FfmpegExecutable = "ffmpeg";
-    internal const string FfprobeExecutable = "ffprobe";
+    public const string FfmpegExecutable = "ffmpeg";
+    public const string FfprobeExecutable = "ffprobe";
 
     public static bool IsSuccess(ProcessResult result)
     {
@@ -47,7 +47,8 @@ public static class FFmpeg
     // Seeks into the tail and reads to EOF, so a file carrying no DURATION tags
     // still yields real lengths. A packet cap measured short, and slower.
     public static async Task<(Dictionary<int, long>? Ends, string? Error)> MeasureTrackEndsMs(
-        string file, long containerDurationMs, IReadOnlyCollection<int>? mustFindIndexes = null)
+        string file, long containerDurationMs, IReadOnlyCollection<int>? mustFindIndexes = null,
+        CancellationToken cancel = default)
     {
         const long windowMs = 120_000;
         if (containerDurationMs <= 0)
@@ -66,7 +67,7 @@ public static class FFmpeg
 
         while (true)
         {
-            var error = await ReadPacketEnds(file, fromMs, toMs, ends);
+            var error = await ReadPacketEnds(file, fromMs, toMs, ends, cancel);
             if (error != null)
             {
                 // A partial result is still a yardstick for the tracks it reached.
@@ -85,7 +86,7 @@ public static class FFmpeg
     }
 
     private static async Task<string?> ReadPacketEnds(string file, long fromMs, long toMs,
-        Dictionary<int, long> ends)
+        Dictionary<int, long> ends, CancellationToken cancel)
     {
         var from = (fromMs / 1000.0).ToString("0.###", CultureInfo.InvariantCulture);
         var span = ((toMs - fromMs) / 1000.0).ToString("0.###", CultureInfo.InvariantCulture);
@@ -94,7 +95,7 @@ public static class FFmpeg
             FfprobeExecutable,
             $"-v error -read_intervals \"{from}%+{span}\" " +
             $"-show_entries packet=stream_index,pts_time,duration_time -of csv=p=0 \"{file}\"",
-            TimeSpan.FromSeconds(60));
+            TimeSpan.FromSeconds(60), cancel: cancel);
 
         if (!IsSuccess(result) || string.IsNullOrEmpty(result.Output))
         {
@@ -381,11 +382,5 @@ public static class FFmpeg
 
             onProgress?.Invoke(line, lastProgress);
         }
-    }
-
-    // Only the ones this install started.
-    public static void KillOwnProcesses()
-    {
-        ProcessLedger.Kill(FfmpegExecutable, FfprobeExecutable);
     }
 }

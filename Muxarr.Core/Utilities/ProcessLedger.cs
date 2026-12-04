@@ -5,8 +5,8 @@ using System.Text;
 
 namespace Muxarr.Core.Utilities;
 
-// The processes this install started, so stopping them never touches someone else's ffmpeg.
-// Kept on disk too: after a crash the next start still knows which ones were its own.
+// The processes this install has running, kept on disk so that after a crash the next start
+// knows which ones were its own and never has to go by name, which would hit someone else's ffmpeg.
 public static class ProcessLedger
 {
     private sealed record Entry(string Name, DateTime StartedUtc);
@@ -27,16 +27,39 @@ public static class ProcessLedger
         return Path.Combine(Path.GetTempPath(), $"muxarr-{hash}.pids");
     }
 
-    // Takes over what an earlier run wrote there and keeps the file current from here on.
-    public static void Open(string file)
+    // Stops what an earlier run left behind under one of these names, and keeps the list in this file from here on.
+    public static void Recover(string file, params string[] names)
     {
+        List<KeyValuePair<int, Entry>> leftovers;
         lock (Gate)
         {
             _file = file;
-            foreach (var (pid, entry) in Read(file))
+
+            // Whatever this run has going is in there as well, and is no leftover.
+            leftovers = Read(file)
+                .Where(e => !Entries.ContainsKey(e.Key) && names.Contains(e.Value.Name, StringComparer.OrdinalIgnoreCase))
+                .ToList();
+        }
+
+        foreach (var (pid, entry) in leftovers)
+        {
+            try
             {
-                Entries.TryAdd(pid, entry);
+                using var process = Process.GetProcessById(pid);
+                if (IsSame(process, entry))
+                {
+                    process.Kill();
+                }
             }
+            catch (Exception)
+            {
+                // No such process any more, or not ours to look at.
+            }
+        }
+
+        lock (Gate)
+        {
+            Save();
         }
     }
 
@@ -64,41 +87,6 @@ public static class ProcessLedger
             if (Entries.Remove(pid))
             {
                 Save();
-            }
-        }
-    }
-
-    // Kills what is in the ledger under one of these names and is still that same process.
-    public static void Kill(params string[] names)
-    {
-        List<KeyValuePair<int, Entry>> entries;
-        lock (Gate)
-        {
-            entries = Entries.Where(e => names.Contains(e.Value.Name, StringComparer.OrdinalIgnoreCase)).ToList();
-        }
-
-        foreach (var (pid, entry) in entries)
-        {
-            try
-            {
-                using var process = Process.GetProcessById(pid);
-                if (IsSame(process, entry))
-                {
-                    process.Kill();
-                }
-            }
-            catch (Exception)
-            {
-                // No such process any more, or not ours to look at.
-            }
-
-            lock (Gate)
-            {
-                // Only this entry: the id may already belong to something started since.
-                if (((ICollection<KeyValuePair<int, Entry>>)Entries).Remove(new(pid, entry)))
-                {
-                    Save();
-                }
             }
         }
     }

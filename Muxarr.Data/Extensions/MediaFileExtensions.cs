@@ -517,12 +517,13 @@ public static class MediaFileExtensions
 
     // Matroska only reports a per-track length through the DURATION tag and plenty
     // of remuxes carry none. Measure the tail so a dropped track leaves a yardstick.
-    public static async Task<(Dictionary<int, long>? Ends, string? Error)> MeasureTrackEndsMs(this MediaFile file)
+    public static async Task<(Dictionary<int, long>? Ends, string? Error)> MeasureTrackEndsMs(this MediaFile file,
+        CancellationToken cancel = default)
     {
         var untagged = file.Snapshot.Tracks.Where(t => t.DurationMs <= 0).Select(t => t.Index).ToList();
         return untagged.Count == 0
             ? (new Dictionary<int, long>(), null)
-            : await FFmpeg.MeasureTrackEndsMs(file.Path, file.Snapshot.DurationMs, untagged);
+            : await FFmpeg.MeasureTrackEndsMs(file.Path, file.Snapshot.DurationMs, untagged, cancel);
     }
 
     // Allowed tracks filtering

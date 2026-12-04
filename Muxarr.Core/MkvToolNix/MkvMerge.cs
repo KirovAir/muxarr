@@ -5,7 +5,7 @@ namespace Muxarr.Core.MkvToolNix;
 
 public static class MkvMerge
 {
-    private const string MkvMergeExecutable = "mkvmerge";
+    public const string MkvMergeExecutable = "mkvmerge";
 
     public const string VideoTrack = "video";
     public const string AudioTrack = "audio";
@@ -195,12 +195,6 @@ public static class MkvMerge
         }
 
         return command;
-    }
-
-    // Only the ones this install started.
-    public static void KillOwnProcesses()
-    {
-        ProcessLedger.Kill(MkvMergeExecutable);
     }
 
     public static bool IsHearingImpaired(this Track track)

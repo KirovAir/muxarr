@@ -79,10 +79,9 @@ public class MediaConverterService(
         {
             if (_currentConversionCts is { IsCancellationRequested: false })
             {
+                // The tool that is running holds this token and stops with it.
                 logger.LogInformation("Cancelling current conversion");
                 _currentConversionCts.Cancel();
-                MkvMerge.KillOwnProcesses();
-                FFmpeg.KillOwnProcesses();
             }
         }
         catch (ObjectDisposedException)
@@ -554,7 +553,7 @@ public class MediaConverterService(
                           < conversion.BeforeSnapshot!.Tracks.Count;
         if (dropsTracks || conversion.ConversionPlan.TrimToVideoLength)
         {
-            var measured = await conversion.MediaFile.MeasureTrackEndsMs();
+            var measured = await conversion.MediaFile.MeasureTrackEndsMs(token);
             measuredEnds = measured.Ends;
             if (measured.Ends == null)
             {
@@ -597,8 +596,6 @@ public class MediaConverterService(
         }
         catch (OperationCanceledException)
         {
-            MkvMerge.KillOwnProcesses();
-            FFmpeg.KillOwnProcesses();
             conversion.Log("Conversion was cancelled.", logger);
             conversion.State = ConversionState.Cancelled;
             await context.SaveChangesAsync();
@@ -1137,10 +1134,9 @@ public class MediaConverterService(
     private async Task CleanupLeftoverConversions(AppDbContext context, CancellationToken token)
     {
         // What an earlier run of this install left behind after a crash. Anyone else's ffmpeg is not ours to stop.
-        ProcessLedger.Open(ProcessLedger.FileFor(context.Database.GetDbConnection().DataSource,
-            $"{context.Database.GetConnectionString()}|{Directory.GetCurrentDirectory()}"));
-        MkvMerge.KillOwnProcesses();
-        FFmpeg.KillOwnProcesses();
+        var ledger = ProcessLedger.FileFor(context.Database.GetDbConnection().DataSource,
+            $"{context.Database.GetConnectionString()}|{Directory.GetCurrentDirectory()}");
+        ProcessLedger.Recover(ledger, MkvMerge.MkvMergeExecutable, FFmpeg.FfmpegExecutable, FFmpeg.FfprobeExecutable);
 
         var stuckConversions = await context.MediaConversions
             .Include(x => x.MediaFile)
