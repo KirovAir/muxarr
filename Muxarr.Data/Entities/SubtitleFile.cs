@@ -120,6 +120,52 @@ public class SubtitleFile : IMediaTrack
         return files;
     }
 
+    // After the arr renamed the video, gives regional sidecars it renamed the name they had before.
+    // Only with "Keep the region in file names" on, only names that one recorded sidecar can come
+    // back as, and only when the name is free.
+    public static List<string> RestoreRegions(TrackSettings? settings, IReadOnlyList<SubtitleFile> recorded,
+        string mediaPath)
+    {
+        var directory = Path.GetDirectoryName(mediaPath) ?? string.Empty;
+        var baseName = Path.GetFileNameWithoutExtension(mediaPath);
+        var log = new List<string>();
+        if (settings is not { KeepRegionInSubtitleFileNames: true } || !Directory.Exists(directory))
+        {
+            return log;
+        }
+
+        // A recorded ".hi.srt" is a real Hindi file, not a mangled one.
+        var claims = recorded
+            .Select(s => (Sidecar: s, Mangled: SubtitleSidecars.ArrRenamedSuffix(s.Suffix)))
+            .Where(c => c.Mangled != null && !recorded.Any(r => r.Suffix.Equals(c.Mangled, StringComparison.OrdinalIgnoreCase)))
+            .GroupBy(c => c.Mangled!, StringComparer.OrdinalIgnoreCase)
+            .Where(g => g.Count() == 1)
+            .Select(g => g.Single())
+            .ToList();
+
+        var names = Directory.EnumerateFiles(directory).Select(Path.GetFileName).OfType<string>().ToList();
+        foreach (var (sidecar, mangled) in claims)
+        {
+            var from = names.FirstOrDefault(n => n.Equals(baseName + mangled, StringComparison.OrdinalIgnoreCase));
+            if (from == null)
+            {
+                continue;
+            }
+
+            var to = baseName + sidecar.Suffix;
+            if (File.Exists(Path.Combine(directory, to)))
+            {
+                log.Add($"{from} looks like {to} without its region, but {to} exists, leaving both.");
+                continue;
+            }
+
+            File.Move(Path.Combine(directory, from), Path.Combine(directory, to));
+            log.Add($"Renamed {from} back to {to}, Sonarr/Radarr dropped the region.");
+        }
+
+        return log;
+    }
+
     private static string? Inspect(string path, string codec)
     {
         if (codec == nameof(SubtitleCodec.Pgs))
