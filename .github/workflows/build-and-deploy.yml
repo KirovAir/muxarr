@@ -18,6 +18,7 @@ env:
     REGISTRY: ghcr.io
     IMAGE_NAME: ${{ github.repository }}
     FFMPEG_VERSION: '8.1'
+    MKVTOOLNIX_VERSION: '103.0'
     DOTNET_VERSION: '10.0.x'
 
 jobs:
@@ -31,9 +32,18 @@ jobs:
             -   name: Checkout code
                 uses: actions/checkout@v7
 
-            -   name: Install mkvtoolnix (Linux)
+            # Same repo, key check and version as the Dockerfile. Ubuntu's own package is v82.
+            -   name: Install mkvtoolnix ${{ env.MKVTOOLNIX_VERSION }} (Linux)
                 if: runner.os == 'Linux'
-                run: sudo apt-get update && sudo apt-get install -y --no-install-recommends mkvtoolnix
+                run: |
+                    set -euo pipefail
+                    . /etc/os-release
+                    sudo curl -fsSL https://mkvtoolnix.download/gpg-pub-moritzbunkus.gpg -o /usr/share/keyrings/mkvtoolnix.gpg
+                    gpg --show-keys --with-colons /usr/share/keyrings/mkvtoolnix.gpg | grep -q '^fpr:::::::::D9199745B0545F2E8197062B0F92290A445B9007:'
+                    echo "deb [signed-by=/usr/share/keyrings/mkvtoolnix.gpg] https://mkvtoolnix.download/ubuntu/ ${VERSION_CODENAME} main" | sudo tee /etc/apt/sources.list.d/mkvtoolnix.list
+                    sudo apt-get update
+                    sudo apt-get install -y --no-install-recommends "mkvtoolnix=${MKVTOOLNIX_VERSION}-*"
+                    mkvmerge --version
 
             -   name: Install ffmpeg ${{ env.FFMPEG_VERSION }} (Linux)
                 if: runner.os == 'Linux'
@@ -149,7 +159,9 @@ jobs:
                 with:
                     context: Muxarr.Web
                     platforms: ${{ matrix.platform }}
-                    build-args: FFMPEG_VERSION=${{ env.FFMPEG_VERSION }}
+                    build-args: |
+                        FFMPEG_VERSION=${{ env.FFMPEG_VERSION }}
+                        MKVTOOLNIX_VERSION=${{ env.MKVTOOLNIX_VERSION }}
                     labels: ${{ steps.meta.outputs.labels }}
                     outputs: type=image,name=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }},push-by-digest=true,name-canonical=true,push=true
                     cache-from: type=gha,scope=${{ matrix.platform }}
