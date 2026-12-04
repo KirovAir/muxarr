@@ -161,11 +161,11 @@ public class SubtitleLocationModelProperties
 
     private static Gen<SubtitleFile> SidecarGen()
     {
-        return from lang in Gen.Elements("English", "Dutch", "French", "Japanese")
+        return from lang in Gen.Elements("English", "Dutch", "French", "French (Canada)", "Japanese")
             from forced in Gen.Elements(true, false)
             from sdh in Gen.Elements(true, false)
             from ext in Gen.Elements("srt", "srt", "ass", "sup")
-            select FromName(SubtitleSidecars.FileNameFor(MediaPath, IsoLanguage.Find(lang), sdh, forced, 0, ext));
+            select FromName(SubtitleSidecars.FileNameFor(MediaPath, IsoLanguage.Find(lang), sdh, forced, 0, ext, keepRegion: true));
     }
 
     private static Gen<World> WorldGen()
@@ -175,15 +175,18 @@ public class SubtitleLocationModelProperties
             from files in Gen.ArrayOf(SidecarGen(), count)
             from location in Gen.Elements(SubtitleLocation.WhereTheyAre, SubtitleLocation.InsideFile, SubtitleLocation.NextToFile)
             from delete in Gen.Elements(true, false)
+            from keepRegion in Gen.Elements(true, false)
             let materialized = c.Materialize()
-            select Build(materialized.Item1, materialized.Item2, files, location, delete);
+            select Build(materialized.Item1, materialized.Item2, files, location, delete, keepRegion);
     }
 
-    private static World Build(MediaFile file, Profile profile, SubtitleFile[] files, SubtitleLocation location, bool delete)
+    private static World Build(MediaFile file, Profile profile, SubtitleFile[] files, SubtitleLocation location, bool delete,
+        bool keepRegion)
     {
         file.Path = MediaPath;
         profile.SubtitleSettings.Location = location;
         profile.SubtitleSettings.DeleteMovedSubtitleFiles = delete;
+        profile.SubtitleSettings.KeepRegionInSubtitleFileNames = keepRegion;
         var unique = new List<SubtitleFile>();
         foreach (var f in files)
         {
@@ -191,7 +194,7 @@ public class SubtitleLocationModelProperties
             for (var n = 1; unique.Any(u => u.Suffix == candidate.Suffix); n++)
             {
                 candidate = FromName(SubtitleSidecars.FileNameFor(MediaPath, IsoLanguage.Find(f.LanguageName), f.IsHearingImpaired, f.IsForced, n,
-                    SubtitleSidecars.ExtensionFor(f.GetSubtitleCodec()) ?? "sup"));
+                    SubtitleSidecars.ExtensionFor(f.GetSubtitleCodec()) ?? "sup", keepRegion: true));
             }
 
             unique.Add(candidate);

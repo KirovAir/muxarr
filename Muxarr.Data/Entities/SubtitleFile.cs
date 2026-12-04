@@ -60,8 +60,9 @@ public class SubtitleFile : IMediaTrack
     [JsonIgnore]
     public bool CanMuxIn => (Codec is nameof(SubtitleCodec.Srt) or nameof(SubtitleCodec.Ass)) && Problem == null;
 
+    // Two files with the same one are copies; "pt" and "pt-BR" are not.
     [JsonIgnore]
-    public string Identity => $"{IsoLanguage.Find(LanguageName).Base.Name}|{IsForced}|{IsHearingImpaired}|{SubtitleSidecars.ExtensionFor(GetCodec())}";
+    public string Identity => $"{LanguageName}|{IsForced}|{IsHearingImpaired}|{SubtitleSidecars.ExtensionFor(GetCodec())}";
 
     string? IMediaTrack.Name => null;
 
@@ -150,18 +151,20 @@ public class SubtitleFile : IMediaTrack
     {
         return track.Type == MediaTrackType.Subtitles
                && !track.IsCommentary
-               && Matches(track.LanguageName, track.IsForced, track.IsHearingImpaired,
-                   SubtitleSidecars.ExtensionFor(track.GetSubtitleCodec()));
+               && IsoLanguage.Find(track.LanguageName).Base.Equals(IsoLanguage.Find(LanguageName).Base)
+               && SameKind(track.IsForced, track.IsHearingImpaired, SubtitleSidecars.ExtensionFor(track.GetSubtitleCodec()));
     }
 
-    // sameRegion tells "pt-BR" and "pt" apart, for when the file names do too.
-    public bool Matches(string language, bool forced, bool hearingImpaired, string? extension, bool sameRegion = false)
+    // language is the one a new file's name carries, so "Movie.pt-BR.srt" is never taken for "Movie.pt.srt".
+    public bool HasNameOf(IsoLanguage language, bool forced, bool hearingImpaired, string? extension)
     {
-        var mine = IsoLanguage.Find(LanguageName);
-        var other = IsoLanguage.Find(language);
+        return language.Equals(IsoLanguage.Find(LanguageName)) && SameKind(forced, hearingImpaired, extension);
+    }
+
+    private bool SameKind(bool forced, bool hearingImpaired, string? extension)
+    {
         return forced == IsForced
                && hearingImpaired == IsHearingImpaired
-               && (sameRegion ? other.Equals(mine) : other.Base.Equals(mine.Base))
                && extension == SubtitleSidecars.ExtensionFor(GetCodec());
     }
 

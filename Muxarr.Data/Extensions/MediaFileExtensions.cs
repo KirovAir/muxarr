@@ -1735,7 +1735,7 @@ public static class MediaFileExtensions
 
             var name = SubtitleSidecars.FileNameFor(file.Path, language, track.IsHearingImpaired, track.IsForced, 0, extension, keepRegion);
             var replaced = settings is { DeleteMovedSubtitleFiles: true }
-                ? existing.FirstOrDefault(f => f.Matches(language.Name, track.IsForced, track.IsHearingImpaired, extension, keepRegion))
+                ? existing.FirstOrDefault(f => f.HasNameOf(keepRegion ? language : language.Base, track.IsForced, track.IsHearingImpaired, extension))
                 : null;
             if (replaced != null)
             {

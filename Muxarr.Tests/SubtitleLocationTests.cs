@@ -77,6 +77,11 @@ public class SubtitleLocationTests
             plain.ExtractedSubtitles.Select(e => e.FileName).ToArray());
         Assert.AreEqual("Movie.pt.srt", plain.SubtitleDeletions.Single().FileName);
 
+        // A file that names its region is not the one "Movie.pt.srt" replaces.
+        file.SubtitleFiles = [Sidecar("Portuguese (Brazil)")];
+        Assert.AreEqual(0, file.BuildTargetFromProfile(profile).SubtitleDeletions.Count);
+        file.SubtitleFiles = [Sidecar("Portuguese")];
+
         // With the region in the name the Portuguese file is another subtitle and stays.
         profile.SubtitleSettings.KeepRegionInSubtitleFileNames = true;
         var regional = file.BuildTargetFromProfile(profile);
@@ -115,6 +120,24 @@ public class SubtitleLocationTests
         CollectionAssert.AreEqual(new[] { "Movie.nl.srt", "Movie.en.forced.srt" }, plan.SubtitleDeletions.Select(d => d.FileName).ToArray());
         Assert.AreEqual(0, plan.ExtractedSubtitles.Count);
         Assert.AreEqual(ConversionPlanner.ConversionStrategy.Remux, ConversionPlanner.Plan(file.Snapshot, plan).Strategy);
+    }
+
+    [TestMethod]
+    public void InsideFile_MuxesBothRegionsOfALanguage_ButOneCopyOfEach()
+    {
+        var file = Mkv(Video(0), Audio(1));
+        file.SubtitleFiles = [Sidecar("Portuguese"), Sidecar("Portuguese (Brazil)"), Sidecar("Portuguese (Brazil)", number: 1)];
+        var profile = MakeProfile(subtitle: new TrackSettings
+        {
+            Enabled = true,
+            AllowedLanguages = [IsoLanguage.Find("Portuguese")],
+            Location = SubtitleLocation.InsideFile
+        });
+
+        var plan = file.BuildTargetFromProfile(profile);
+
+        CollectionAssert.AreEquivalent(new[] { "Movie.pt.srt", "Movie.pt-br.srt" },
+            plan.Tracks.Where(t => t.SourcePath != null).Select(t => Path.GetFileName(t.SourcePath)).ToArray());
     }
 
     [TestMethod]
