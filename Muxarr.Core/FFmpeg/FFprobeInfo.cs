@@ -61,6 +61,15 @@ public class FFprobeStream
     [JsonPropertyName("color_transfer")]
     public string? ColorTransfer { get; set; }
 
+    [JsonPropertyName("color_primaries")]
+    public string? ColorPrimaries { get; set; }
+
+    [JsonPropertyName("color_space")]
+    public string? ColorSpace { get; set; }
+
+    public bool HasColourDescription =>
+        new[] { ColorTransfer, ColorPrimaries, ColorSpace }.Any(c => !string.IsNullOrEmpty(c) && c != "unknown");
+
     // What the container says beside the stream: the Dolby Vision record, HDR mastering data.
     [JsonPropertyName("side_data_list")]
     public List<Dictionary<string, JsonElement>>? SideData { get; set; }

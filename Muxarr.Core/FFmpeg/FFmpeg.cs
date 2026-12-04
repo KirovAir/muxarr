@@ -161,8 +161,10 @@ public static class FFmpeg
 
         var muxerFormat = GetMp4MuxerFormat(input);
         var pictures = muxerFormat == "mp4" ? GetAttachedPictures(info.Result) : [];
+        var colour = delta.Tracks.Any(t =>
+            info.Result.Streams.FirstOrDefault(s => s.Index == t.Index) is { CodecType: "video", HasColourDescription: true });
         var args = BuildRemuxArguments(input, output, delta, muxerFormat, trimToMs, pictures,
-            GetTrackNames(info.Result));
+            GetTrackNames(info.Result), colour);
 
         // A trimmed output stops at the cut, so that is what progress runs to.
         return await ExecuteAsync(args, trimToMs ?? sourceDurationMs, onProgress, timeout);
@@ -266,7 +268,7 @@ public static class FFmpeg
 
     public static string BuildRemuxArguments(string input, string output, ConversionPlan delta,
         string muxerFormat = "mp4", long? trimToMs = null, IReadOnlyList<int>? attachedPictures = null,
-        IReadOnlyDictionary<int, string>? sourceNames = null)
+        IReadOnlyDictionary<int, string>? sourceNames = null, bool writeColour = false)
     {
         var pictures = attachedPictures ?? [];
         var tracks = delta.Tracks;
@@ -300,7 +302,10 @@ public static class FFmpeg
 
         // The mp4 muxer writes cover art only into the iTunes tag box, which +use_metadata_tags
         // replaces. A file with cover art keeps its iTunes tags instead.
-        var movflags = (pictures.Count > 0 ? "" : "+use_metadata_tags") + (faststart ? "+faststart" : "");
+        // The muxer writes the colour box only when primaries, transfer and matrix are all known, so a lone
+        // PQ or HLG tag gets lost. Not always on: with nothing to go on it guesses from the frame size.
+        var movflags = (pictures.Count > 0 ? "" : "+use_metadata_tags") + (faststart ? "+faststart" : "")
+                       + (writeColour ? "+write_colr" : "");
         sb.Append(" -c copy -map_metadata 0");
         if (movflags.Length > 0)
         {
