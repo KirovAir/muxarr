@@ -25,6 +25,8 @@ public class IsoLanguageTests
     [DataRow("und", "Undetermined", DisplayName = "Special code (und)")]
     [DataRow("zxx", "No linguistic content", DisplayName = "Special code (zxx)")]
     [DataRow("mul", "Multiple languages", DisplayName = "Special code (mul)")]
+    [DataRow("ga", "Irish", DisplayName = "Code that is also another language's name")]
+    [DataRow("Ga", "Ga", DisplayName = "Name that is also another language's code")]
     [DataRow("pt-br", null, DisplayName = "Regional variant (not Unknown)")]
     public void Find_ResolvesCorrectly(string input, string? expectedName)
     {

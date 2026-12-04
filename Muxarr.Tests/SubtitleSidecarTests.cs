@@ -29,6 +29,7 @@ public class SubtitleSidecarTests
     [DataRow("Movie.en.sup", "English", false, false, 0)]
     [DataRow("Movie.nl.vtt", "Dutch", false, false, 0)]
     [DataRow("Movie.English.srt", "English", false, false, 0)]
+    [DataRow("Movie.ga.srt", "Irish", false, false, 0)]
     public void Parses_The_Grammar(string name, string language, bool forced, bool sdh, int number)
     {
         var sidecar = SubtitleSidecars.Parse(Video, $"/lib/Movie (2024)/{name}");

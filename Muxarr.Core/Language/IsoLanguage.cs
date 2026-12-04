@@ -64,11 +64,10 @@ public class IsoLanguage(
 
     private static List<IsoLanguage>? _isoLanguages;
 
-    private static readonly ConcurrentDictionary<string, IsoLanguage> LookupCache =
-        new(StringComparer.OrdinalIgnoreCase);
+    // Case matters to a lookup ("ga" and "Ga"), so the caches keep it.
+    private static readonly ConcurrentDictionary<string, IsoLanguage> LookupCache = new(StringComparer.Ordinal);
 
-    private static readonly ConcurrentDictionary<string, IsoLanguage>
-        FuzzyCache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, IsoLanguage> FuzzyCache = new(StringComparer.Ordinal);
 
     public static List<IsoLanguage> Languages => _isoLanguages ??= LoadIsoList();
 
@@ -328,14 +327,21 @@ public class IsoLanguage(
 
     private static IsoLanguage? ExactMatch(string language)
     {
+        // "ga" is the code for Irish and "Ga" is a language of its own, so the case as written goes first.
+        return ExactMatch(language, StringComparison.Ordinal)
+               ?? ExactMatch(language, StringComparison.InvariantCultureIgnoreCase);
+    }
+
+    private static IsoLanguage? ExactMatch(string language, StringComparison comparison)
+    {
         foreach (var isoLanguage in Languages)
         {
-            if (language.Equals(isoLanguage.DisplayName, StringComparison.InvariantCultureIgnoreCase)
-                || language.Equals(isoLanguage.Name, StringComparison.InvariantCultureIgnoreCase)
-                || language.Equals(isoLanguage.NativeName, StringComparison.InvariantCultureIgnoreCase)
-                || isoLanguage.ThreeLetterCodes.ContainsInList(language, StringComparison.InvariantCultureIgnoreCase)
-                || language.Equals(isoLanguage.TwoLetterCode, StringComparison.InvariantCultureIgnoreCase)
-                || language.Equals(isoLanguage.IetfTag, StringComparison.InvariantCultureIgnoreCase))
+            if (language.Equals(isoLanguage.DisplayName, comparison)
+                || language.Equals(isoLanguage.Name, comparison)
+                || language.Equals(isoLanguage.NativeName, comparison)
+                || isoLanguage.ThreeLetterCodes.ContainsInList(language, comparison)
+                || language.Equals(isoLanguage.TwoLetterCode, comparison)
+                || language.Equals(isoLanguage.IetfTag, comparison))
             {
                 return isoLanguage;
             }

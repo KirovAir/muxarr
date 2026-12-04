@@ -510,11 +510,12 @@ public class MediaScannerService(
         }
     }
 
+    // The language is in the comparison so a record made by an older reading of the name is corrected.
     private static bool SameSidecars(List<SubtitleFile> a, List<SubtitleFile> b)
     {
         return a.Count == b.Count && a.Zip(b).All(p =>
             p.First.Suffix == p.Second.Suffix && p.First.Size == p.Second.Size
-            && p.First.LastWriteTime == p.Second.LastWriteTime);
+            && p.First.LastWriteTime == p.Second.LastWriteTime && p.First.LanguageName == p.Second.LanguageName);
     }
 
     private async Task PurgeDeleted(CancellationToken token)
