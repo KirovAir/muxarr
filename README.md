@@ -175,6 +175,8 @@ Until you do, Muxarr keeps running from `/data` and shows a reminder in the app.
 | `UMASK` | Permission mask for files Muxarr writes, e.g. `002` for group-writable libraries | `022` |
 | `MUXARR__AUTH__RESET` | Set to `true` to remove the login on the next start if you lost the password. Remove it again afterwards | unset |
 
+The container can also be started as a plain user (`user: "1000:1000"` in compose). `PUID` and `PGID` are then ignored, and `/config` has to be writable for that user.
+
 ### Volumes
 
 | Path | Description |
