@@ -19,7 +19,7 @@
             <tr>
                 <td><i class="bi bi-file-earmark-text text-success"></i></td>
                 <td><MediaTrackLabel Track="item.MuxedIn" ShowAllFlags="true"/></td>
-                <td><code>@item.MuxedIn.Codec.FormatCodec()</code></td>
+                <td><code>@item.MuxedIn.FormatCodec()</code></td>
                 <td>
                     <i class="bi bi-box-arrow-in-down text-info"></i>
                     <span class="ms-1" title="@item.MuxedIn.FileName(MediaPath ?? "")">will be merged in</span>
@@ -38,7 +38,7 @@
         <tr>
             <td>@track.Index</td>
             <td><MediaTrackLabel Track="track" ShowAllFlags="true"/></td>
-            <td><code>@track.Codec.FormatCodec()</code></td>
+            <td><code>@track.FormatCodec()</code></td>
             <td>
                 <i class="bi bi-arrow-right text-warning me-1"></i>
                 <span class="small text-warning-emphasis">@fileName</span>
@@ -52,7 +52,7 @@
             <td>
                 <MediaTrackLabel Track="track" ShowAllFlags="true"/>
             </td>
-            <td><code>@track.Codec.FormatCodec()</code></td>
+            <td><code>@track.FormatCodec()</code></td>
             <td><RemovedMark/></td>
         </tr>
     }

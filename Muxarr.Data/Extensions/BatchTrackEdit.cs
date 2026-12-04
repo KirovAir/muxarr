@@ -80,7 +80,7 @@ public static class BatchTrackEdit
                 g.Key,
                 g.Count(),
                 Rank(g.Select(x => x.Track.LanguageName)),
-                Rank(g.Select(x => x.Track.Codec.FormatCodec())),
+                Rank(g.Select(x => x.Track.FormatCodec())),
                 Rank(g.Select(x => string.IsNullOrEmpty(x.Track.Name) ? "(none)" : x.Track.Name))))
             .ToList();
     }

@@ -60,6 +60,27 @@ public class ExtensionTests
         Assert.AreEqual(nameof(AudioCodec.Dts), CodecExtensions.ParseCodec("dts", "DTS Express"));
     }
 
+    // The profiles are the ones ffprobe prints.
+    [TestMethod]
+    [DataRow("truehd", "Dolby TrueHD + Dolby Atmos", "TrueHd", "TrueHD Atmos")]
+    [DataRow("eac3", "Dolby Digital Plus + Dolby Atmos", "Eac3", "E-AC-3 Atmos")]
+    [DataRow("dts", "DTS-HD MA + DTS:X", "DtsHdMa", "DTS:X")]
+    [DataRow("dts", "DTS-HD MA + DTS:X IMAX", "DtsHdMa", "DTS:X")]
+    [DataRow("dts", "DTS-HD MA", "DtsHdMa", "DTS-HD Master Audio")]
+    [DataRow("truehd", "Dolby TrueHD", "TrueHd", "TrueHD")]
+    public void FormatCodec_NamesObjectAudio(string codec, string profile, string expectedCodec, string expectedLabel)
+    {
+        var track = new TrackSnapshot
+        {
+            Type = MediaTrackType.Audio,
+            Codec = CodecExtensions.ParseCodec(codec, profile),
+            AudioFeature = AudioCodecExtensions.ParseAudioFeature(profile)
+        };
+
+        Assert.AreEqual(expectedCodec, track.Codec);
+        Assert.AreEqual(expectedLabel, track.FormatCodec());
+    }
+
     [TestMethod]
     public void FormatCodec_DisplaysEnumValues()
     {

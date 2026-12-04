@@ -237,6 +237,7 @@ public static class MediaFileExtensions
                 LanguageName = IsoLanguage.Find(language).Name,
                 Name = trackName,
                 AudioChannels = stream.Channels,
+                AudioFeature = AudioCodecExtensions.ParseAudioFeature(stream.Profile),
                 IsDefault = disposition.Default == 1,
                 IsForced = disposition.Forced == 1 || TrackNameFlags.ContainsForced(trackName),
                 IsHearingImpaired =
@@ -584,7 +585,7 @@ public static class MediaFileExtensions
             MediaTrackType.Subtitles => "subtitle",
             _ => "video"
         };
-        var codec = string.IsNullOrEmpty(track.Codec) ? "" : $" {track.Codec.FormatCodec()}";
+        var codec = string.IsNullOrEmpty(track.Codec) ? "" : $" {track.FormatCodec()}";
         var layout = track.Type == MediaTrackType.Audio && track.GetChannelLayout() is { } l ? $" {l}" : "";
         var name = string.IsNullOrEmpty(track.Name) ? "" : $" \"{track.Name}\"";
         return $"{kind} #{track.Index} {track.LanguageName}{codec}{layout}{name}";
@@ -1125,6 +1126,17 @@ public static class MediaFileExtensions
             : SubtitleCodecExtensions.ParseSubtitleCodec(track.Codec);
     }
 
+    // "TrueHD Atmos", "E-AC-3 Atmos", "DTS:X"
+    public static string FormatCodec(this IMediaTrack track)
+    {
+        return track.AudioFeature switch
+        {
+            AudioFeature.Atmos => $"{track.Codec.FormatCodec()} Atmos",
+            AudioFeature.DtsX => "DTS:X",
+            _ => track.Codec.FormatCodec()
+        };
+    }
+
     public static string? GetChannelLayout(this IMediaTrack track)
     {
         if (track.Type != MediaTrackType.Audio || track.AudioChannels <= 0)
@@ -1480,7 +1492,7 @@ public static class MediaFileExtensions
             .Replace("{code}", ShortCode(iso, track), StringComparison.OrdinalIgnoreCase)
             .Replace("{nativelanguage}", iso.NativeName, StringComparison.OrdinalIgnoreCase)
             .Replace("{variant}", LanguageVariants.PreferredMarker(iso) ?? "", StringComparison.OrdinalIgnoreCase)
-            .Replace("{codec}", track.Codec.FormatCodec(), StringComparison.OrdinalIgnoreCase)
+            .Replace("{codec}", track.FormatCodec(), StringComparison.OrdinalIgnoreCase)
             .Replace("{channels}", track.GetChannelLayout() ?? "", StringComparison.OrdinalIgnoreCase)
             .Replace("{trackname}", trackName, StringComparison.OrdinalIgnoreCase)
             .Replace("{hi}", track.IsHearingImpaired ? "SDH" : "", StringComparison.OrdinalIgnoreCase)

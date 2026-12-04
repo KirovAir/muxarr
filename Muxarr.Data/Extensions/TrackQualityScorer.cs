@@ -140,8 +140,14 @@ public static class TrackQualityScorer
         return 4; // regular
     }
 
+    // The name still counts for files scanned before the stream itself was read for this.
     private static bool IsSpatialAudio(IMediaTrack track)
     {
+        if (track.AudioFeature != AudioFeature.None)
+        {
+            return true;
+        }
+
         if (string.IsNullOrEmpty(track.Name))
         {
             return false;

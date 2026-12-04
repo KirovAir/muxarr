@@ -25,6 +25,17 @@ public class TrackPriorityTests
     }
 
     [TestMethod]
+    public void QualityScore_DetectedObjectAudio_CountsWithoutAName()
+    {
+        var atmos = Audio(codec: "TrueHd", channels: 8);
+        atmos.AudioFeature = AudioFeature.Atmos;
+        var truhd = Audio(codec: "TrueHd", channels: 8);
+
+        Assert.IsTrue(
+            TrackQualityScorer.ScoreAudio(atmos) > TrackQualityScorer.ScoreAudio(truhd));
+    }
+
+    [TestMethod]
     public void QualityScore_Lossless_HigherThanLossy()
     {
         var flac = Audio(codec: "Flac", channels: 2);

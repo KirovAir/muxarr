@@ -2,6 +2,14 @@ using System.ComponentModel.DataAnnotations;
 
 namespace Muxarr.Core.Extensions;
 
+// Object audio carried on top of a codec: Atmos on TrueHD or E-AC-3, DTS:X on DTS-HD MA.
+public enum AudioFeature
+{
+    None,
+    Atmos,
+    DtsX
+}
+
 public enum AudioCodec
 {
     [Display(Name = "AAC")]
@@ -107,5 +115,21 @@ public static class AudioCodecExtensions
             "MP2" => AudioCodec.Mp2,
             _ => AudioCodec.Unknown
         };
+    }
+
+    // ffprobe's profile names it: "Dolby TrueHD + Dolby Atmos", "DTS-HD MA + DTS:X".
+    public static AudioFeature ParseAudioFeature(string? profile)
+    {
+        if (profile?.Contains("Atmos", StringComparison.OrdinalIgnoreCase) == true)
+        {
+            return AudioFeature.Atmos;
+        }
+
+        if (profile?.Contains("DTS:X", StringComparison.OrdinalIgnoreCase) == true)
+        {
+            return AudioFeature.DtsX;
+        }
+
+        return AudioFeature.None;
     }
 }

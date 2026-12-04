@@ -39,6 +39,9 @@ public class SubtitleFile : IMediaTrack
     public int AudioChannels => 0;
 
     [JsonIgnore]
+    public AudioFeature AudioFeature => AudioFeature.None;
+
+    [JsonIgnore]
     public long DurationMs => 0;
 
     [JsonIgnore]
