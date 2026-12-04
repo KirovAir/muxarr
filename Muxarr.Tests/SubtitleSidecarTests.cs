@@ -1,5 +1,6 @@
 using Muxarr.Core.Language;
 using Muxarr.Core.Utilities;
+using Muxarr.Data.Entities;
 
 namespace Muxarr.Tests;
 
@@ -113,6 +114,164 @@ public class SubtitleSidecarTests
             var found = SubtitleSidecars.Find(Path.Combine(dir, "Movie.mkv")).Select(s => s.FileName).ToList();
 
             CollectionAssert.AreEqual(new[] { "Movie.en.1.srt", "Movie.en.srt", "Movie.nl.forced.srt" }, found);
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    // What Sonarr and Radarr make of a regional name when they rename the video.
+    [TestMethod]
+    [DataRow(".pt-BR.srt", ".BR.pt.srt")]
+    [DataRow(".zh-TW.srt", ".TW.zh.srt")]
+    [DataRow(".es-MX.ass", ".MX.es.ass")]
+    [DataRow(".pt-BR.forced.srt", ".BR.pt.forced.srt")]
+    [DataRow(".pt-BR.sdh.srt", ".BR.pt.sdh.srt")]
+    [DataRow(".pt-BR.sdh.forced.srt", ".BR.pt.sdh.forced.srt")]
+    [DataRow(".pt-BR.hi.srt", ".hi.srt")]
+    [DataRow(".zh-TW.hi.forced.srt", ".hi.forced.srt")]
+    [DataRow(".pt-BR.Forced.srt", ".BR.pt.forced.srt")]
+    [DataRow(".pt.srt", null)]
+    [DataRow(".en.forced.srt", null)]
+    [DataRow(".pt-BR.1.srt", null)]
+    [DataRow(".1.pt-BR.srt", null)]
+    public void Arr_Renamed_Suffix(string suffix, string? expected)
+    {
+        Assert.AreEqual(expected, SubtitleSidecars.ArrRenamedSuffix(suffix));
+    }
+
+    [TestMethod]
+    [DataRow("Movie.pt-BR.srt", "New.BR.pt.srt", "New.pt-BR.srt")]
+    [DataRow("Movie.zh-TW.srt", "New.TW.zh.srt", "New.zh-TW.srt")]
+    [DataRow("Movie.es-MX.srt", "New.MX.es.srt", "New.es-MX.srt")]
+    [DataRow("Movie.pt-BR.forced.srt", "New.BR.pt.forced.srt", "New.pt-BR.forced.srt")]
+    [DataRow("Movie.pt-BR.sdh.srt", "New.BR.pt.sdh.srt", "New.pt-BR.sdh.srt")]
+    [DataRow("Movie.pt-BR.hi.srt", "New.hi.srt", "New.pt-BR.hi.srt")]
+    public void Restore_Regions_Gives_The_Region_Back(string before, string mangled, string restored)
+    {
+        InDirectory(dir =>
+        {
+            var recorded = Recorded(dir, before);
+            File.WriteAllText(Path.Combine(dir, "New.mkv"), "");
+            File.Move(Path.Combine(dir, before), Path.Combine(dir, mangled));
+
+            var log = SubtitleFile.RestoreRegions(KeepRegion, recorded, Path.Combine(dir, "New.mkv"));
+
+            Assert.IsTrue(File.Exists(Path.Combine(dir, restored)), restored);
+            Assert.IsFalse(File.Exists(Path.Combine(dir, mangled)), mangled);
+            Assert.AreEqual(1, log.Count);
+            StringAssert.Contains(log[0], restored);
+        });
+    }
+
+    [TestMethod]
+    public void Restore_Regions_Never_Overwrites()
+    {
+        InDirectory(dir =>
+        {
+            var recorded = Recorded(dir, "Movie.pt-BR.srt");
+            File.Move(Path.Combine(dir, "Movie.pt-BR.srt"), Path.Combine(dir, "New.BR.pt.srt"));
+            File.WriteAllText(Path.Combine(dir, "New.pt-BR.srt"), "bazarr");
+
+            var log = SubtitleFile.RestoreRegions(KeepRegion, recorded, Path.Combine(dir, "New.mkv"));
+
+            Assert.AreEqual("bazarr", File.ReadAllText(Path.Combine(dir, "New.pt-BR.srt")));
+            Assert.IsTrue(File.Exists(Path.Combine(dir, "New.BR.pt.srt")));
+            StringAssert.Contains(log.Single(), "leaving both");
+        });
+    }
+
+    // A Hindi file that was there before is not a lost pt-BR one.
+    [TestMethod]
+    public void Restore_Regions_Leaves_A_Recorded_Hindi_File()
+    {
+        InDirectory(dir =>
+        {
+            var recorded = Recorded(dir, "Movie.pt-BR.hi.srt", "Movie.hi.srt");
+            File.Move(Path.Combine(dir, "Movie.hi.srt"), Path.Combine(dir, "New.hi.srt"));
+            File.Delete(Path.Combine(dir, "Movie.pt-BR.hi.srt"));
+
+            var log = SubtitleFile.RestoreRegions(KeepRegion, recorded, Path.Combine(dir, "New.mkv"));
+
+            Assert.AreEqual(0, log.Count);
+            Assert.IsTrue(File.Exists(Path.Combine(dir, "New.hi.srt")));
+        });
+    }
+
+    // Two regions that both come back as ".hi.srt" cannot be told apart.
+    [TestMethod]
+    public void Restore_Regions_Leaves_A_Name_Two_Sidecars_Could_Have()
+    {
+        InDirectory(dir =>
+        {
+            var recorded = Recorded(dir, "Movie.pt-BR.hi.srt", "Movie.zh-TW.hi.srt");
+            File.Move(Path.Combine(dir, "Movie.pt-BR.hi.srt"), Path.Combine(dir, "New.hi.srt"));
+
+            var log = SubtitleFile.RestoreRegions(KeepRegion, recorded, Path.Combine(dir, "New.mkv"));
+
+            Assert.AreEqual(0, log.Count);
+            Assert.IsTrue(File.Exists(Path.Combine(dir, "New.hi.srt")));
+        });
+    }
+
+    [TestMethod]
+    public void Restore_Regions_Leaves_Files_It_Did_Not_Record()
+    {
+        InDirectory(dir =>
+        {
+            var recorded = Recorded(dir, "Movie.en.srt");
+            File.WriteAllText(Path.Combine(dir, "New.BR.pt.srt"), "");
+
+            var log = SubtitleFile.RestoreRegions(KeepRegion, recorded, Path.Combine(dir, "New.mkv"));
+
+            Assert.AreEqual(0, log.Count);
+            Assert.IsTrue(File.Exists(Path.Combine(dir, "New.BR.pt.srt")));
+        });
+    }
+
+    // Off, the arr's names stay as upstream leaves them.
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(null)]
+    public void Restore_Regions_Only_With_Keep_Region_On(bool? keepRegion)
+    {
+        InDirectory(dir =>
+        {
+            var recorded = Recorded(dir, "Movie.pt-BR.srt");
+            File.Move(Path.Combine(dir, "Movie.pt-BR.srt"), Path.Combine(dir, "New.BR.pt.srt"));
+            var settings = keepRegion == null ? null : new TrackSettings { KeepRegionInSubtitleFileNames = false };
+
+            var log = SubtitleFile.RestoreRegions(settings, recorded, Path.Combine(dir, "New.mkv"));
+
+            Assert.AreEqual(0, log.Count);
+            Assert.IsTrue(File.Exists(Path.Combine(dir, "New.BR.pt.srt")));
+            Assert.IsFalse(File.Exists(Path.Combine(dir, "New.pt-BR.srt")));
+        });
+    }
+
+    private static readonly TrackSettings KeepRegion = new() { KeepRegionInSubtitleFileNames = true };
+
+    private static List<SubtitleFile> Recorded(string dir, params string[] names)
+    {
+        File.WriteAllText(Path.Combine(dir, "Movie.mkv"), "");
+        foreach (var name in names)
+        {
+            File.WriteAllText(Path.Combine(dir, name), "1\n00:00:01,000 --> 00:00:02,000\nHi\n");
+        }
+
+        var recorded = SubtitleFile.Find(Path.Combine(dir, "Movie.mkv"));
+        Assert.AreEqual(names.Length, recorded.Count);
+        return recorded;
+    }
+
+    private static void InDirectory(Action<string> test)
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "muxarr-sidecar-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            test(dir);
         }
         finally
         {
