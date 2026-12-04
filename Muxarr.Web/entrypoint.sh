@@ -1,6 +1,15 @@
 #!/bin/sh
 set -e
 
+# Started as a plain user (compose "user:", Kubernetes, TrueNAS): nothing to remap and no rights to do it.
+if [ "$(id -u)" != 0 ]; then
+    [ -w /config ] || echo "Warning: /config is not writable for user $(id -u):$(id -g), the database cannot be created there."
+    export HOME=/config
+    umask "${UMASK:-022}"
+    cd /app
+    exec "$@"
+fi
+
 PUID=${PUID:-888}
 PGID=${PGID:-888}
 

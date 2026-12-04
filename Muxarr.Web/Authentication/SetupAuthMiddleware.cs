@@ -26,6 +26,7 @@ public class SetupAuthMiddleware(RequestDelegate next)
         // Skip middleware for static files, framework paths, and API endpoints
         if (path.StartsWith("/login", StringComparison.OrdinalIgnoreCase) ||
             path.StartsWith("/setup", StringComparison.OrdinalIgnoreCase) ||
+            path.Equals("/health", StringComparison.OrdinalIgnoreCase) ||
             path.StartsWith("/api/", StringComparison.OrdinalIgnoreCase) ||
             path.StartsWith("/_", StringComparison.OrdinalIgnoreCase) ||
             Path.HasExtension(path))
