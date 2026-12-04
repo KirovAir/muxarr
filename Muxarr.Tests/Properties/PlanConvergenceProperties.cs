@@ -256,25 +256,26 @@ public class PlanConvergenceProperties
     {
         return from lang in Gen.Elements("English", "Dutch", "French", "Japanese", "Undetermined",
                 IsoLanguage.OriginalLanguageName)
-            from fallback in Bool()
+            from relation in Gen.Choose(0, 2)
             from max in Gen.Elements(null, (int?)1, 2)
+            from coverage in Gen.Frequency((3, Gen.Constant((int?)null)), (1, Gen.Elements((int?)0, 1, 2)))
             select JsonSerializer.Serialize(new
             {
                 Language = lang == IsoLanguage.OriginalLanguageName ? IsoLanguage.OriginalLanguage : IsoLanguage.Find(lang),
-                IsFallback = fallback,
-                MaxTracks = max
+                Relation = relation,
+                MaxTracks = max,
+                Coverage = coverage
             });
     }
 
-    // Settings as JSON so the same generator works on branches that changed the
-    // removal switches into policies (they still read the old names).
     private static Gen<string> SettingsGen(bool audio)
     {
         return from enabled in Gen.Frequency((3, Gen.Constant(true)), (1, Gen.Constant(false)))
             from count in Gen.Choose(0, 3)
             from prefs in Gen.ArrayOf(PreferenceGen(), count)
-            from commentary in Bool()
-            from impaired in Bool()
+            from commentary in Gen.Choose(0, 2)
+            from impaired in Gen.Choose(0, 2)
+            from forcedDefault in Bool()
             from assumeUnd in Bool()
             from def in Gen.Choose(0, 2)
             from reorder in Gen.Choose(0, 2)
@@ -285,8 +286,9 @@ public class PlanConvergenceProperties
             select "{" +
                    $"\"Enabled\":{(enabled ? "true" : "false")}," +
                    $"\"AllowedLanguages\":[{string.Join(",", prefs)}]," +
-                   $"\"RemoveCommentary\":{(commentary ? "true" : "false")}," +
-                   $"\"RemoveImpaired\":{(impaired ? "true" : "false")}," +
+                   $"\"Commentary\":{commentary}," +
+                   $"\"Impaired\":{impaired}," +
+                   $"\"DefaultToForced\":{(forcedDefault ? "true" : "false")}," +
                    $"\"AssumeUndeterminedIsOriginal\":{(assumeUnd ? "true" : "false")}," +
                    $"\"Coverage\":{(audio ? 0 : coverage)}," +
                    $"\"DefaultStrategy\":{def}," +

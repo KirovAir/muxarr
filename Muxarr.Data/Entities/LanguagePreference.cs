@@ -31,17 +31,39 @@ public class LanguagePreference
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public SubtitleQualityStrategy SubtitleStrategy { get; set; } = SubtitleQualityStrategy.TextFirst;
 
-    /// <summary>
-    /// Keeps this language only when the file has none of the languages above it
-    /// in its group. A group starts at the first entry that is not a fallback and
-    /// runs down through the fallbacks following it, and only one language in a
-    /// group survives: the highest-ranked one the file actually has.
-    /// </summary>
+    // Set on one language, this replaces the profile's choice between full and forced subtitles.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SubtitleCoverage? Coverage { get; set; }
+
+    // Where the entry sits under the one above it: on its own, beside it, or one level down as its fallback.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public bool IsFallback { get; set; }
+    public LanguageRelation Relation { get; set; }
+
+    // What versions before levels stored. Still written, so a profile reads the same after going back a version.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsFallback
+    {
+        get => Relation == LanguageRelation.NextTier;
+        set
+        {
+            if (value && Relation == LanguageRelation.NewGroup)
+            {
+                Relation = LanguageRelation.NextTier;
+            }
+            else if (!value && Relation == LanguageRelation.NextTier)
+            {
+                Relation = LanguageRelation.NewGroup;
+            }
+        }
+    }
+
+    // True when the entry belongs to the group above instead of starting one.
+    [JsonIgnore]
+    public bool IsAttached => Relation != LanguageRelation.NewGroup;
 
     [JsonIgnore]
     public bool HasOverrides => MaxTracks.HasValue
+                                || Coverage.HasValue
                                 || QualityStrategy != AudioQualityStrategy.BestQuality
                                 || SubtitleStrategy != SubtitleQualityStrategy.TextFirst;
 
@@ -56,8 +78,11 @@ public class LanguagePreference
     [JsonIgnore]
     public string Name => Language.Name;
 
+    // Through the canonical entry, so a profile saved under an older display name shows the current one.
     [JsonIgnore]
-    public string DisplayName => Language.DisplayName;
+    public string DisplayName => IsoLanguage.Find(Language.Name) is var canonical && canonical != IsoLanguage.Unknown
+        ? canonical.DisplayName
+        : Language.DisplayName;
 
     [JsonIgnore]
     public string? ThreeLetterCode => Language.ThreeLetterCode;
@@ -78,6 +103,18 @@ public class LanguagePreference
     {
         return new LanguagePreference(language);
     }
+}
+
+public enum LanguageRelation
+{
+    // Starts its own group. Kept whenever the file has it.
+    NewGroup,
+
+    // Shares the level of the entry above, so both are kept side by side.
+    SameTier,
+
+    // One level down in its group: kept only when the file has none of the languages in the levels above.
+    NextTier
 }
 
 public enum AudioQualityStrategy

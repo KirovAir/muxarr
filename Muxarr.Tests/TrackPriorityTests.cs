@@ -793,6 +793,70 @@ public class TrackPriorityTests
             "Original default flag should be preserved when no tracks match the priority list");
     }
 
+    // --- Forced subtitle as default (issue #67) ---
+
+    private static Profile ForcedDefaultProfile(params LanguagePreference[] languages)
+    {
+        return new Profile
+        {
+            AudioSettings = new TrackSettings { Enabled = false },
+            SubtitleSettings = new TrackSettings
+            {
+                Enabled = true,
+                DefaultStrategy = DefaultTrackStrategy.ForceFirstLanguage,
+                DefaultToForced = true,
+                AllowedLanguages = languages.ToList()
+            }
+        };
+    }
+
+    private static List<TrackPlan> SubtitleOutputs(MediaFile file, Profile profile)
+    {
+        return file.BuildTargetFromProfile(profile).Tracks.Where(o => o.Type == MediaTrackType.Subtitles).ToList();
+    }
+
+    [TestMethod]
+    public void ForcedDefault_ForcedSubtitleOfFirstLanguage_WinsOverItsFullOne()
+    {
+        var profile = ForcedDefaultProfile(IsoLanguage.Find("English"), IsoLanguage.Find("French"));
+        var file = MakeFile("English",
+            Sub(1, "French", forced: true),
+            Sub(2, "English"),
+            Sub(3, "English", forced: true));
+
+        var subs = SubtitleOutputs(file, profile);
+
+        CollectionAssert.AreEqual(new[] { false, false, true }, subs.Select(s => s.IsDefault == true).ToArray(),
+            "the English forced track, not the French one and not the full English one");
+    }
+
+    [TestMethod]
+    public void ForcedDefault_NoForcedTrack_FallsBackToTheFullOne()
+    {
+        var profile = ForcedDefaultProfile(IsoLanguage.Find("English"), IsoLanguage.Find("French"));
+        var file = MakeFile("English",
+            Sub(1, "French", forced: true),
+            Sub(2, "English"));
+
+        var subs = SubtitleOutputs(file, profile);
+
+        CollectionAssert.AreEqual(new[] { false, true }, subs.Select(s => s.IsDefault == true).ToArray());
+    }
+
+    // A forced SDH or commentary track is still supplementary.
+    [TestMethod]
+    public void ForcedDefault_OnlyAPlainForcedTrackQualifies()
+    {
+        var profile = ForcedDefaultProfile(IsoLanguage.Find("English"));
+        var file = MakeFile("English",
+            Sub(1, "English", forced: true, hi: true),
+            Sub(2, "English"));
+
+        var subs = SubtitleOutputs(file, profile);
+
+        CollectionAssert.AreEqual(new[] { false, true }, subs.Select(s => s.IsDefault == true).ToArray());
+    }
+
     [TestMethod]
     public void SpecCompliant_WorksWithoutEnabledFilter()
     {

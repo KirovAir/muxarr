@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Muxarr.Core.Extensions;
@@ -114,12 +115,41 @@ public enum SubtitleCoverage
     ForcedOnly
 }
 
+// What happens to commentary, SDH and audio description.
+public enum ExtraPolicy
+{
+    Keep,
+
+    // Removed when the language has something better: a full subtitle for SDH, any other track for commentary.
+    KeepWhenAlone,
+
+    Remove
+}
+
 public class TrackSettings
 {
     public bool Enabled { get; set; }
     public List<LanguagePreference> AllowedLanguages { get; set; } = new();
-    public bool RemoveCommentary { get; set; }
-    public bool RemoveImpaired { get; set; }
+
+    // The switches versions before the three-way choice stored. Still written, so a profile survives going back.
+    public bool RemoveCommentary
+    {
+        get => Commentary != ExtraPolicy.Keep;
+        set => Commentary = value ? Commentary == ExtraPolicy.Keep ? ExtraPolicy.KeepWhenAlone : Commentary : ExtraPolicy.Keep;
+    }
+
+    public bool RemoveImpaired
+    {
+        get => Impaired != ExtraPolicy.Keep;
+        set => Impaired = value ? Impaired == ExtraPolicy.Keep ? ExtraPolicy.KeepWhenAlone : Impaired : ExtraPolicy.Keep;
+    }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public ExtraPolicy Commentary { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public ExtraPolicy Impaired { get; set; }
+
     public SubtitleCoverage Coverage { get; set; }
     public bool AssumeUndeterminedIsOriginal { get; set; }
 
@@ -128,6 +158,10 @@ public class TrackSettings
     /// ForceFirstLanguage requires AllowedLanguages to be configured for a meaningful priority order.
     /// </summary>
     public DefaultTrackStrategy DefaultStrategy { get; set; }
+
+    // With the first language as default: its forced subtitle wins over the full one.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool DefaultToForced { get; set; }
 
     /// <summary>
     /// Controls whether and how tracks are physically reordered in the output file.

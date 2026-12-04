@@ -232,7 +232,8 @@
         IsoLanguage.Find(File?.OriginalLanguage) == IsoLanguage.Unknown
         && _selectedProfile is { } profile
         && new[] { profile.AudioSettings, profile.SubtitleSettings }
-            .Any(s => s.Enabled && s.AllowedLanguages.Any(l => l.IsOriginalLanguagePlaceholder && !l.IsFallback));
+            .Any(s => s.Enabled && s.AllowedLanguages.Where((l, i) =>
+                l.IsOriginalLanguagePlaceholder && s.AllowedLanguages.FallbackFor(i).Count == 0).Any());
 
     private bool IsAddToQueueDisabled =>
         _isSubmitting || File?.Conversions.Any(c =>

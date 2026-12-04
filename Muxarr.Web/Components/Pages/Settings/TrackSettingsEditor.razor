@@ -13,11 +13,11 @@
             <div class="mb-3">
                 <label class="form-label mb-1">Allowed @(TrackTypeLabel.ToLower()) languages</label>
                 <LanguagePriorityEditor Languages="Settings.AllowedLanguages"
-                                        TrackType="TrackType"/>
+                                        TrackType="TrackType" Settings="Settings"
+                                        OnChange="StateHasChanged"/>
                 <small class="form-text text-muted">
-                    Drag to set priority. Click <i class="bi bi-arrow-return-right"></i> to keep a language only when
-                    the one above it is missing, or <i class="bi bi-gear"></i> for per-language settings like track
-                    limits.
+                    Drag to set priority. Click a language for its own settings, or to add a fallback that is only
+                    kept when that language is missing.
                 </small>
             </div>
 
@@ -26,9 +26,17 @@
                                @bind-Value="Settings.RemoveCommentary"/>
                 <label class="form-check-label" for="@($"removeCommentary{TrackTypeLabel}")">Remove
                     commentary @(TrackTypeLabel.ToLower()) tracks</label>
-                <small class="form-text text-muted d-block">Keeps them if they're the only option for that
-                    language.</small>
             </div>
+            @if (Settings.RemoveCommentary)
+            {
+                <div class="form-check" style="margin: -0.6rem 0 1rem 2.5em;">
+                    <input type="checkbox" class="form-check-input" id="@($"keepLoneCommentary{TrackTypeLabel}")"
+                           checked="@(Settings.Commentary == ExtraPolicy.KeepWhenAlone)"
+                           @onchange="e => Settings.Commentary = e.Value is true ? ExtraPolicy.KeepWhenAlone : ExtraPolicy.Remove"/>
+                    <label class="form-check-label small text-muted" for="@($"keepLoneCommentary{TrackTypeLabel}")">Keep
+                        them if they're the only option for that language</label>
+                </div>
+            }
 
             <div class="mb-3 form-check form-switch">
                 <InputCheckbox id="@($"removeImpaired{TrackTypeLabel}")" class="form-check-input"
@@ -37,14 +45,23 @@
                     @(IsAudio ? "audio description tracks" : "SDH subtitle tracks")</label>
                 <small class="form-text text-muted d-block">@if (IsAudio)
                     {
-                        <text>For blind and low-vision viewers. Keeps them if they're the only option.</text>
+                        <text>For blind and low-vision viewers.</text>
                     }
                     else
                     {
-                        <text>For deaf and hard-of-hearing viewers (SDH and closed captions). Keeps them if they're
-                            the only option.</text>
+                        <text>For deaf and hard-of-hearing viewers (SDH and closed captions).</text>
                     }</small>
             </div>
+            @if (Settings.RemoveImpaired)
+            {
+                <div class="form-check" style="margin: -0.6rem 0 1rem 2.5em;">
+                    <input type="checkbox" class="form-check-input" id="@($"keepLoneImpaired{TrackTypeLabel}")"
+                           checked="@(Settings.Impaired == ExtraPolicy.KeepWhenAlone)"
+                           @onchange="e => Settings.Impaired = e.Value is true ? ExtraPolicy.KeepWhenAlone : ExtraPolicy.Remove"/>
+                    <label class="form-check-label small text-muted" for="@($"keepLoneImpaired{TrackTypeLabel}")">Keep
+                        them if they're the only option for that language</label>
+                </div>
+            }
 
             <div class="mb-3 form-check form-switch">
                 <InputCheckbox id="@($"assumeUnd{TrackTypeLabel}")" class="form-check-input"
@@ -122,18 +139,28 @@
     <div class="mb-3">
         <label class="form-label mb-1">Default track</label>
         <select class="form-select form-select-sm" style="max-width: 320px;"
-                value="@Settings.DefaultStrategy"
-                @onchange="e => Settings.DefaultStrategy = Enum.Parse<DefaultTrackStrategy>(e.Value?.ToString() ?? nameof(DefaultTrackStrategy.DontChange))">
+                value="@(DefaultsToForced ? ForcedDefault : Settings.DefaultStrategy.ToString())"
+                @onchange="e => SetDefaultStrategy(e.Value?.ToString())">
             <option value="@nameof(DefaultTrackStrategy.DontChange)">Don't change (preserve original)</option>
             <option value="@nameof(DefaultTrackStrategy.SpecCompliant)">Spec compliant</option>
             <option value="@nameof(DefaultTrackStrategy.ForceFirstLanguage)"
                     disabled="@(!HasLanguagePriority)">
                 Always prefer first language@(!HasLanguagePriority ? " (set up allowed languages first)" : "")
             </option>
+            @if (!IsAudio)
+            {
+                <option value="@ForcedDefault" disabled="@(!HasLanguagePriority)">
+                    Forced subtitle of the first language@(!HasLanguagePriority ? " (set up allowed languages first)" : "")
+                </option>
+            }
         </select>
         <small class="form-text text-muted d-block">
             @switch (Settings.DefaultStrategy)
             {
+                case DefaultTrackStrategy.ForceFirstLanguage when DefaultsToForced:
+                    <text>Like the first language, but its forced subtitle becomes the default when there is one, so
+                        the player only shows foreign dialogue.</text>
+                    break;
                 case DefaultTrackStrategy.SpecCompliant:
                     <text>
                         Commentary, accessibility, and dub tracks are marked as non-default. Your player picks from the
@@ -300,6 +327,20 @@
     private string TrackTypeLabel => TrackType == MediaTrackType.Audio ? "Audio" : "Subtitle";
     private bool IsAudio => TrackType == MediaTrackType.Audio;
     private bool HasLanguagePriority => Settings.AllowedLanguages.Count > 0;
+
+    // Stored as the first-language choice plus a switch, so an older version still reads the profile.
+    private const string ForcedDefault = "ForcedOfFirstLanguage";
+
+    private bool DefaultsToForced =>
+        !IsAudio && Settings.DefaultStrategy == DefaultTrackStrategy.ForceFirstLanguage && Settings.DefaultToForced;
+
+    private void SetDefaultStrategy(string? value)
+    {
+        Settings.DefaultToForced = value == ForcedDefault;
+        Settings.DefaultStrategy = Settings.DefaultToForced
+            ? DefaultTrackStrategy.ForceFirstLanguage
+            : Enum.Parse<DefaultTrackStrategy>(value ?? nameof(DefaultTrackStrategy.DontChange));
+    }
     private string DefaultTemplate => IsAudio ? "{language} {channels} {dub}" : "{language} {dub}";
 
     private string PreviewLanguage =>

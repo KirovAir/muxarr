@@ -733,8 +733,10 @@ public static class MediaFileExtensions
                 && !allowedTracks.Any(t => !IsExtra(t) && SameBaseLanguage(LanguageOf(t), originalLanguage)))
             {
                 // Not the ones the profile has its own entry for, that entry already decided.
+                var coverage = MatchingPreferences(originalLanguage!, originalLanguage, s)[0].Coverage ?? s.Coverage;
                 var unlabeled = tracks.Where(t => IsUnlabeled(t) && !IsExtra(t) && CodecAllowed(t)
-                                                  && CoverageKeeps(t, s) && keptBy[t].Count == 0);
+                                                  && CoverageKeeps(t, coverage) && !RemovedOutright(t, s)
+                                                  && keptBy[t].Count == 0);
                 allowedTracks = allowedTracks.Union(unlabeled).OrderBy(t => t.Index).ToList();
             }
 
@@ -756,8 +758,10 @@ public static class MediaFileExtensions
                         !t.IsCommentary,
                         !IsImpaired(t));
 
+                    // A track the profile always removes is the last resort, behind any other language.
                     var best = candidates
-                        .OrderByDescending(t => Rank(t).Wanted)
+                        .OrderByDescending(t => !RemovedOutright(t, s))
+                        .ThenByDescending(t => Rank(t).Wanted)
                         .ThenByDescending(t => Rank(t).CodecAllowed)
                         .ThenByDescending(t => Rank(t).NotCommentary)
                         .ThenByDescending(t => Rank(t).NotImpaired)
@@ -880,11 +884,13 @@ public static class MediaFileExtensions
         }
 
         var isSubtitles = tracksInLanguage[0].Type == MediaTrackType.Subtitles;
-        if (isSubtitles && s.Coverage != SubtitleCoverage.Both)
+        var coverage = pref.Coverage ?? s.Coverage;
+        var whose = pref.Coverage.HasValue ? $"{pref.Name} in the profile" : "the profile";
+        if (isSubtitles && coverage != SubtitleCoverage.Both)
         {
-            Narrow(filteredTracks.Where(t => CoverageKeeps(t, s)).ToList(), s.Coverage == SubtitleCoverage.ForcedOnly
-                ? "the profile keeps forced subtitles only"
-                : "the profile keeps full subtitles only");
+            Narrow(filteredTracks.Where(t => CoverageKeeps(t, coverage)).ToList(), coverage == SubtitleCoverage.ForcedOnly
+                ? $"{whose} keeps forced subtitles only"
+                : $"{whose} keeps full subtitles only");
         }
 
         if (s.ExcludeCodecs)
@@ -893,6 +899,17 @@ public static class MediaFileExtensions
                 ? filteredTracks.Where(t => !s.ExcludedAudioCodecs.Contains(t.GetAudioCodec())).ToList()
                 : filteredTracks.Where(t => !s.ExcludedCodecs.Contains(t.GetSubtitleCodec())).ToList(),
                 "its codec is excluded");
+        }
+
+        // Always removing is unconditional as well, so it goes before the two softer rules.
+        if (s.Commentary == ExtraPolicy.Remove)
+        {
+            Narrow(filteredTracks.Where(t => !t.IsCommentary).ToList(), "commentary");
+        }
+
+        if (s.Impaired == ExtraPolicy.Remove)
+        {
+            Narrow(filteredTracks.Where(t => !IsImpaired(t)).ToList(), "SDH or audio description");
         }
 
         if (s.RemoveCommentary)
@@ -908,7 +925,7 @@ public static class MediaFileExtensions
             // A forced subtitle only translates foreign dialogue and signs, so it
             // is no substitute for the full captions an SDH track carries.
             // With forced subtitles only there is nothing else to compare with.
-            var forcedCounts = s.Coverage == SubtitleCoverage.ForcedOnly;
+            var forcedCounts = coverage == SubtitleCoverage.ForcedOnly;
 
             // Vouch against what survived the filters above, or a commentary
             // track just removed can stand in for the alternative we need.
@@ -938,9 +955,9 @@ public static class MediaFileExtensions
     }
 
     /// <summary>
-    /// The fallback entries the file did not need. Walks the priority list in
-    /// order: the first entry of a group the file has a track for claims it, and
-    /// the fallbacks below it go inactive. Presence goes by every entry that keeps
+    /// The fallback entries the file did not need. Walks each group level by
+    /// level: the first level the file has a track for claims it, and the
+    /// levels below it go inactive. Presence goes by every entry that keeps
     /// a track, not just the one it is bound to, so original-language English
     /// counts for "Original Language" even when an exact English entry took the
     /// tracks. A language whose tracks were all filtered out counts as absent, and
@@ -950,45 +967,50 @@ public static class MediaFileExtensions
     private static HashSet<LanguagePreference> InactiveFallbacks<T>(HashSet<T> kept,
         Dictionary<T, List<LanguagePreference>> keptBy, TrackSettings s) where T : IMediaTrack
     {
-        var present = kept.Where(t => RepresentsLanguage(t, s)).SelectMany(t => keptBy[t]).ToHashSet();
+        var present = kept.SelectMany(t => keptBy[t].Where(e => RepresentsLanguage(t, e, s))).ToHashSet();
         var inactive = new HashSet<LanguagePreference>();
-        var claimed = false;
-        foreach (var pref in s.AllowedLanguages)
+        foreach (var group in s.AllowedLanguages.Groups())
         {
-            if (!pref.IsFallback)
+            var claimed = false;
+            foreach (var level in group)
             {
-                claimed = false;
-            }
-
-            if (claimed)
-            {
-                inactive.Add(pref);
-            }
-            else
-            {
-                claimed = present.Contains(pref);
+                if (claimed)
+                {
+                    inactive.UnionWith(level);
+                }
+                else
+                {
+                    claimed = level.Any(present.Contains);
+                }
             }
         }
 
         return inactive;
     }
 
+    // Whether the profile drops the track no matter what else the language has.
+    private static bool RemovedOutright(IMediaTrack track, TrackSettings s)
+    {
+        return (track.IsCommentary && s.Commentary == ExtraPolicy.Remove)
+               || (IsImpaired(track) && s.Impaired == ExtraPolicy.Remove);
+    }
+
     // Whether a track counts as its language being present when deciding if a
     // fallback is needed. Commentary and forced subtitles never do: they are extras,
-    // not the language, unless forced subtitles are all the profile keeps. SDH and
+    // not the language, unless forced subtitles are all its entry keeps. SDH and
     // audio description do unless the profile removes them, in which case a
     // language left with only those still wants its fallback.
-    private static bool RepresentsLanguage(IMediaTrack track, TrackSettings s)
+    private static bool RepresentsLanguage(IMediaTrack track, LanguagePreference pref, TrackSettings s)
     {
         return !track.IsCommentary
                && !(track.Type == MediaTrackType.Subtitles && track.IsForced
-                    && s.Coverage != SubtitleCoverage.ForcedOnly)
+                    && (pref.Coverage ?? s.Coverage) != SubtitleCoverage.ForcedOnly)
                && !(s.RemoveImpaired && IsImpaired(track));
     }
 
-    private static bool CoverageKeeps(IMediaTrack track, TrackSettings s)
+    private static bool CoverageKeeps(IMediaTrack track, SubtitleCoverage coverage)
     {
-        return track.Type != MediaTrackType.Subtitles || s.Coverage switch
+        return track.Type != MediaTrackType.Subtitles || coverage switch
         {
             SubtitleCoverage.FullOnly => !track.IsForced,
             SubtitleCoverage.ForcedOnly => track.IsForced,
@@ -1816,9 +1838,10 @@ public static class MediaFileExtensions
             // If no eligible tracks remain, preserve original flags (don't remove all defaults).
             TrackSnapshot? bestTrack = null;
             var bestPriority = int.MaxValue;
+            var preferForced = settings.DefaultToForced && trackType == MediaTrackType.Subtitles;
             foreach (var track in tracksOfType)
             {
-                if (IsSupplementary(track))
+                if (IsSupplementary(track) && !(preferForced && IsPlainForced(track)))
                 {
                     continue;
                 }
@@ -1829,6 +1852,15 @@ public static class MediaFileExtensions
                     bestPriority = priority;
                     bestTrack = track;
                 }
+            }
+
+            // The language is settled, its forced subtitle goes first when the profile asks for that.
+            if (preferForced && bestTrack != null)
+            {
+                bestTrack = tracksOfType.FirstOrDefault(t =>
+                                IsPlainForced(t) && SameBaseLanguage(t.LanguageName, bestTrack.LanguageName)
+                                && GetLanguagePriority(t.LanguageName, settings, originalLanguage) == bestPriority)
+                            ?? bestTrack;
             }
 
             if (bestTrack != null)
@@ -1856,6 +1888,12 @@ public static class MediaFileExtensions
     private static bool IsSupplementary(IMediaTrack track)
     {
         return track.IsCommentary || IsImpaired(track) || track.IsDub || track.IsForced;
+    }
+
+    // Forced and nothing else that makes a track supplementary.
+    private static bool IsPlainForced(IMediaTrack track)
+    {
+        return track.IsForced && !track.IsCommentary && !IsImpaired(track) && !track.IsDub;
     }
 
     // The two "Remove SDH / Accessibility" covers: SDH captions and audio description.
