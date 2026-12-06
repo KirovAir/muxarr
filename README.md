@@ -48,7 +48,7 @@ services:
     restart: unless-stopped
 ```
 
-On Unraid, install Muxarr from the Apps tab.
+On Unraid, install Muxarr from the Apps tab. On TrueNAS, find it under Apps, Discover Apps.
 
 Upgrading from an older version? See [Upgrading](#upgrading-from-older-versions) before changing your mounts.
 
