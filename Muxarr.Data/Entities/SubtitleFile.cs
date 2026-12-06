@@ -120,9 +120,8 @@ public class SubtitleFile : IMediaTrack
         return files;
     }
 
-    // After the arr renamed the video, gives regional sidecars it renamed the name they had before.
-    // Only with "Keep the region in file names" on, only names that one recorded sidecar can come
-    // back as, and only when the name is free.
+    // The arr renames a regional sidecar to ".BR.pt.srt", or to ".srt" when the video name holds the region.
+    // It keeps the file itself, so the sidecar is found back by size and time and gets its name back.
     public static List<string> RestoreRegions(TrackSettings? settings, IReadOnlyList<SubtitleFile> recorded,
         string mediaPath)
     {
@@ -134,24 +133,26 @@ public class SubtitleFile : IMediaTrack
             return log;
         }
 
-        // A recorded ".hi.srt" is a real Hindi file, not a mangled one.
+        var known = recorded.Select(r => baseName + r.Suffix).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var strays = new DirectoryInfo(directory).EnumerateFiles()
+            .Where(f => f.Name.StartsWith(baseName + ".", StringComparison.OrdinalIgnoreCase)
+                        && SubtitleSidecars.IsSubtitleFile(f.Name) && !known.Contains(f.Name))
+            .ToList();
+
+        // A file two sidecars could be, or a sidecar two files could be, is left alone.
         var claims = recorded
-            .Select(s => (Sidecar: s, Mangled: SubtitleSidecars.ArrRenamedSuffix(s.Suffix)))
-            .Where(c => c.Mangled != null && !recorded.Any(r => r.Suffix.Equals(c.Mangled, StringComparison.OrdinalIgnoreCase)))
-            .GroupBy(c => c.Mangled!, StringComparer.OrdinalIgnoreCase)
+            .Where(r => r.Suffix.Split('.').Any(t => t.Contains('-')))
+            .Select(r => (Sidecar: r, Files: strays.Where(f => f.Length == r.Size && f.LastWriteTimeUtc == r.LastWriteTime
+                && f.Extension.Equals(Path.GetExtension(r.Suffix), StringComparison.OrdinalIgnoreCase)).ToList()))
+            .Where(c => c.Files.Count == 1)
+            .GroupBy(c => c.Files[0].Name, StringComparer.OrdinalIgnoreCase)
             .Where(g => g.Count() == 1)
             .Select(g => g.Single())
             .ToList();
 
-        var names = Directory.EnumerateFiles(directory).Select(Path.GetFileName).OfType<string>().ToList();
-        foreach (var (sidecar, mangled) in claims)
+        foreach (var (sidecar, files) in claims)
         {
-            var from = names.FirstOrDefault(n => n.Equals(baseName + mangled, StringComparison.OrdinalIgnoreCase));
-            if (from == null)
-            {
-                continue;
-            }
-
+            var from = files[0].Name;
             var to = baseName + sidecar.Suffix;
             if (File.Exists(Path.Combine(directory, to)))
             {
@@ -159,8 +160,15 @@ public class SubtitleFile : IMediaTrack
                 continue;
             }
 
-            File.Move(Path.Combine(directory, from), Path.Combine(directory, to));
-            log.Add($"Renamed {from} back to {to}, Sonarr/Radarr dropped the region.");
+            try
+            {
+                File.Move(Path.Combine(directory, from), Path.Combine(directory, to));
+                log.Add($"Renamed {from} back to {to}, Sonarr/Radarr dropped the region.");
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                log.Add($"Could not rename {from} back to {to}: {e.Message}");
+            }
         }
 
         return log;

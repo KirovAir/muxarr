@@ -121,26 +121,6 @@ public class SubtitleSidecarTests
         }
     }
 
-    // What Sonarr and Radarr make of a regional name when they rename the video.
-    [TestMethod]
-    [DataRow(".pt-BR.srt", ".BR.pt.srt")]
-    [DataRow(".zh-TW.srt", ".TW.zh.srt")]
-    [DataRow(".es-MX.ass", ".MX.es.ass")]
-    [DataRow(".pt-BR.forced.srt", ".BR.pt.forced.srt")]
-    [DataRow(".pt-BR.sdh.srt", ".BR.pt.sdh.srt")]
-    [DataRow(".pt-BR.sdh.forced.srt", ".BR.pt.sdh.forced.srt")]
-    [DataRow(".pt-BR.hi.srt", ".hi.srt")]
-    [DataRow(".zh-TW.hi.forced.srt", ".hi.forced.srt")]
-    [DataRow(".pt-BR.Forced.srt", ".BR.pt.forced.srt")]
-    [DataRow(".pt.srt", null)]
-    [DataRow(".en.forced.srt", null)]
-    [DataRow(".pt-BR.1.srt", null)]
-    [DataRow(".1.pt-BR.srt", null)]
-    public void Arr_Renamed_Suffix(string suffix, string? expected)
-    {
-        Assert.AreEqual(expected, SubtitleSidecars.ArrRenamedSuffix(suffix));
-    }
-
     [TestMethod]
     [DataRow("Movie.pt-BR.srt", "New.BR.pt.srt", "New.pt-BR.srt")]
     [DataRow("Movie.zh-TW.srt", "New.TW.zh.srt", "New.zh-TW.srt")]
@@ -148,6 +128,10 @@ public class SubtitleSidecarTests
     [DataRow("Movie.pt-BR.forced.srt", "New.BR.pt.forced.srt", "New.pt-BR.forced.srt")]
     [DataRow("Movie.pt-BR.sdh.srt", "New.BR.pt.sdh.srt", "New.pt-BR.sdh.srt")]
     [DataRow("Movie.pt-BR.hi.srt", "New.hi.srt", "New.pt-BR.hi.srt")]
+    [DataRow("Movie.pt-BR.srt", "New.srt", "New.pt-BR.srt")]
+    [DataRow("Movie.pt-BR.forced.srt", "New.forced.srt", "New.pt-BR.forced.srt")]
+    [DataRow("Movie.fr-CA.srt", "New.ca.srt", "New.fr-CA.srt")]
+    [DataRow("Movie.pt-BR.srt", "New.2.pt.srt", "New.pt-BR.srt")]
     public void Restore_Regions_Gives_The_Region_Back(string before, string mangled, string restored)
     {
         InDirectory(dir =>
@@ -199,13 +183,18 @@ public class SubtitleSidecarTests
         });
     }
 
-    // Two regions that both come back as ".hi.srt" cannot be told apart.
+    // Two sidecars with the same size and time cannot be told apart.
     [TestMethod]
-    public void Restore_Regions_Leaves_A_Name_Two_Sidecars_Could_Have()
+    public void Restore_Regions_Leaves_A_File_Two_Sidecars_Could_Be()
     {
         InDirectory(dir =>
         {
-            var recorded = Recorded(dir, "Movie.pt-BR.hi.srt", "Movie.zh-TW.hi.srt");
+            var time = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+            File.WriteAllText(Path.Combine(dir, "Movie.pt-BR.hi.srt"), "1\n00:00:01,000 --> 00:00:02,000\nHi\n");
+            File.WriteAllText(Path.Combine(dir, "Movie.zh-TW.hi.srt"), "1\n00:00:01,000 --> 00:00:02,000\nHi\n");
+            File.SetLastWriteTimeUtc(Path.Combine(dir, "Movie.pt-BR.hi.srt"), time);
+            File.SetLastWriteTimeUtc(Path.Combine(dir, "Movie.zh-TW.hi.srt"), time);
+            var recorded = Recorded(dir);
             File.Move(Path.Combine(dir, "Movie.pt-BR.hi.srt"), Path.Combine(dir, "New.hi.srt"));
 
             var log = SubtitleFile.RestoreRegions(KeepRegion, recorded, Path.Combine(dir, "New.mkv"));
@@ -215,18 +204,21 @@ public class SubtitleSidecarTests
         });
     }
 
+    // A bare subtitle the arr renamed along is not the regional one.
     [TestMethod]
-    public void Restore_Regions_Leaves_Files_It_Did_Not_Record()
+    public void Restore_Regions_Leaves_Other_Files_Alone()
     {
         InDirectory(dir =>
         {
-            var recorded = Recorded(dir, "Movie.en.srt");
-            File.WriteAllText(Path.Combine(dir, "New.BR.pt.srt"), "");
+            var recorded = Recorded(dir, "Movie.pt-BR.srt");
+            File.Move(Path.Combine(dir, "Movie.pt-BR.srt"), Path.Combine(dir, "New.pt-BR.srt"));
+            File.WriteAllText(Path.Combine(dir, "New.srt"), "1\n00:00:01,000 --> 00:00:02,000\nOther\n");
 
             var log = SubtitleFile.RestoreRegions(KeepRegion, recorded, Path.Combine(dir, "New.mkv"));
 
             Assert.AreEqual(0, log.Count);
-            Assert.IsTrue(File.Exists(Path.Combine(dir, "New.BR.pt.srt")));
+            Assert.IsTrue(File.Exists(Path.Combine(dir, "New.srt")));
+            Assert.IsTrue(File.Exists(Path.Combine(dir, "New.pt-BR.srt")));
         });
     }
 
@@ -260,9 +252,7 @@ public class SubtitleSidecarTests
             File.WriteAllText(Path.Combine(dir, name), "1\n00:00:01,000 --> 00:00:02,000\nHi\n");
         }
 
-        var recorded = SubtitleFile.Find(Path.Combine(dir, "Movie.mkv"));
-        Assert.AreEqual(names.Length, recorded.Count);
-        return recorded;
+        return SubtitleFile.Find(Path.Combine(dir, "Movie.mkv"));
     }
 
     private static void InDirectory(Action<string> test)

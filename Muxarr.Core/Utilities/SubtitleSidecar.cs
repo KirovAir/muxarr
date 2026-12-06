@@ -156,29 +156,6 @@ public static class SubtitleSidecars
         return !string.IsNullOrEmpty(baseLanguage.TwoLetterCode) ? baseLanguage.TwoLetterCode : baseLanguage.ThreeLetterCode ?? "und";
     }
 
-    // Sonarr and Radarr keep only a two- or three-letter code when they rename a sidecar. They read
-    // ".pt-BR.forced.srt" as a title "BR" and write ".BR.pt.forced.srt". With "hi" after the region
-    // the title is lost too and the file comes back as Hindi, ".hi.srt". Null for any other suffix.
-    public static string? ArrRenamedSuffix(string suffix)
-    {
-        var tokens = suffix.TrimStart('.').Split('.');
-        if (tokens.Length < 2 || tokens[0].Split('-') is not [var code, var region]
-            || code.Length == 0 || region.Length == 0)
-        {
-            return null;
-        }
-
-        var flags = tokens[1..^1].Select(f => f.ToLowerInvariant()).ToList();
-        if (flags.Any(f => f.All(char.IsAsciiDigit)))
-        {
-            // Copies get a number from the arr as well, too many ways that can go.
-            return null;
-        }
-
-        var lead = flags.Remove("hi") ? ".hi" : $".{region}.{code}";
-        return $"{lead}{string.Concat(flags.Select(f => "." + f))}.{tokens[^1]}";
-    }
-
     // Null for image codecs, which have to stay embedded.
     public static string? ExtensionFor(SubtitleCodec codec)
     {
