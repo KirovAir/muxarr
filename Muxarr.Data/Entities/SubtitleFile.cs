@@ -120,6 +120,60 @@ public class SubtitleFile : IMediaTrack
         return files;
     }
 
+    // The arr renames a regional sidecar to ".BR.pt.srt", or to ".srt" when the video name holds the region.
+    // It keeps the file itself, so the sidecar is found back by size and time and gets its name back.
+    public static List<string> RestoreRegions(TrackSettings? settings, IReadOnlyList<SubtitleFile> recorded,
+        string mediaPath)
+    {
+        var directory = Path.GetDirectoryName(mediaPath) ?? string.Empty;
+        var baseName = Path.GetFileNameWithoutExtension(mediaPath);
+        var log = new List<string>();
+        if (settings is not { KeepRegionInSubtitleFileNames: true } || !Directory.Exists(directory))
+        {
+            return log;
+        }
+
+        var known = recorded.Select(r => baseName + r.Suffix).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var strays = new DirectoryInfo(directory).EnumerateFiles()
+            .Where(f => f.Name.StartsWith(baseName + ".", StringComparison.OrdinalIgnoreCase)
+                        && SubtitleSidecars.IsSubtitleFile(f.Name) && !known.Contains(f.Name))
+            .ToList();
+
+        // A file two sidecars could be, or a sidecar two files could be, is left alone.
+        var claims = recorded
+            .Where(r => r.Suffix.Split('.').Any(t => t.Contains('-')))
+            .Select(r => (Sidecar: r, Files: strays.Where(f => f.Length == r.Size && f.LastWriteTimeUtc == r.LastWriteTime
+                && f.Extension.Equals(Path.GetExtension(r.Suffix), StringComparison.OrdinalIgnoreCase)).ToList()))
+            .Where(c => c.Files.Count == 1)
+            .GroupBy(c => c.Files[0].Name, StringComparer.OrdinalIgnoreCase)
+            .Where(g => g.Count() == 1)
+            .Select(g => g.Single())
+            .ToList();
+
+        foreach (var (sidecar, files) in claims)
+        {
+            var from = files[0].Name;
+            var to = baseName + sidecar.Suffix;
+            if (File.Exists(Path.Combine(directory, to)))
+            {
+                log.Add($"{from} looks like {to} without its region, but {to} exists, leaving both.");
+                continue;
+            }
+
+            try
+            {
+                File.Move(Path.Combine(directory, from), Path.Combine(directory, to));
+                log.Add($"Renamed {from} back to {to}, Sonarr/Radarr dropped the region.");
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                log.Add($"Could not rename {from} back to {to}: {e.Message}");
+            }
+        }
+
+        return log;
+    }
+
     private static string? Inspect(string path, string codec)
     {
         if (codec == nameof(SubtitleCodec.Pgs))

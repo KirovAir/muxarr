@@ -1269,6 +1269,12 @@ public class MediaConverterService(
                 conversion.Log($"Renamed {Path.GetFileName(old)} to {Path.GetFileName(renamed)}", logger);
             }
         }
+
+        foreach (var line in SubtitleFile.RestoreRegions(
+                     conversion.MediaFile.Profile?.SubtitleSettings, conversion.MediaFile.SubtitleFiles, newPath))
+        {
+            conversion.Log(line, logger);
+        }
     }
 
     // Under the old name first, then whichever name the arr gave them by now.
