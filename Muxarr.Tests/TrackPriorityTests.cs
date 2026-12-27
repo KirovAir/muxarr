@@ -617,6 +617,37 @@ public class TrackPriorityTests
     }
 
     [TestMethod]
+    [DataRow(DefaultTrackStrategy.ForceFirstLanguage, false)]
+    [DataRow(DefaultTrackStrategy.SpecCompliant, true)]
+    public void DefaultFlag_ForcedAudioRemainsEligibleButForcedSubtitlesDoNot(
+        DefaultTrackStrategy strategy, bool englishAudioDefault)
+    {
+        var profile = MakeProfile(
+            audio: new TrackSettings
+            {
+                DefaultStrategy = strategy,
+                AllowedLanguages = [IsoLanguage.Find("French"), IsoLanguage.Find("English")]
+            },
+            subtitle: new TrackSettings
+            {
+                DefaultStrategy = strategy,
+                AllowedLanguages = [IsoLanguage.Find("French")]
+            });
+        var french = Audio(1, "French", isDefault: true);
+        french.IsForced = true;
+        var file = MakeFile("English", french, Audio(2, "English"),
+            Sub(3, "French", forced: true), Sub(4, "French"));
+
+        var tracks = file.BuildTargetFromProfile(profile).Tracks;
+
+        Assert.IsTrue(tracks.Single(t => t.Index == 1).IsForced);
+        Assert.IsTrue(tracks.Single(t => t.Index == 1).IsDefault);
+        Assert.AreEqual(englishAudioDefault, tracks.Single(t => t.Index == 2).IsDefault);
+        Assert.IsFalse(tracks.Single(t => t.Index == 3).IsDefault);
+        Assert.IsTrue(tracks.Single(t => t.Index == 4).IsDefault);
+    }
+
+    [TestMethod]
     public void DefaultFlag_PriorityDisabled_PreservesOriginalDefault()
     {
         var profile = new Profile
