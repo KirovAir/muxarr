@@ -48,6 +48,25 @@ public class MediaInfoExtensionsTests : FixtureTestBase
     }
 
     [TestMethod]
+    public void FindByFilePath_EpisodesSharingOneFileAreNotAmbiguous()
+    {
+        const string path = "/media/tv/Show A/Season 01/Show A - S01E01-02.mkv";
+        var match = Find(path, [Media("Show A S01E01", path, 1), Media("Show A S01E02", path, 2)]);
+
+        Assert.AreEqual("Show A S01E01", match?.Title);
+    }
+
+    [TestMethod]
+    public void FindByFilePath_SharedPathWithAnotherOriginalLanguageStaysAmbiguous()
+    {
+        const string path = "/media/tv/Show A/Season 01/Show A - S01E01.mkv";
+        var other = Media("Show B S01E01", path, 2);
+        other.OriginalLanguage = "French";
+
+        Assert.IsNull(Find(path, [Media("Show A S01E01", path, 1), other]));
+    }
+
+    [TestMethod]
     public void FindByFilePath_KeepsUniqueFilenameFallback()
     {
         var match = Find(

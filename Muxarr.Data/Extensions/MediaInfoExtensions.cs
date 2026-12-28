@@ -24,6 +24,7 @@ public static class MediaInfoExtensions
         var matches = set
             .Where(x => EF.Functions.Like(x.Path, "%/" + escapedFileName, "!") ||
                         EF.Functions.Like(x.Path, "%\\" + escapedFileName, "!"))
+            .OrderBy(x => x.Title)
             .ToList();
 
         if (matches.Count == 0)
@@ -48,7 +49,8 @@ public static class MediaInfoExtensions
                 best = candidate;
                 tied = false;
             }
-            else if (score == bestScore)
+            // Episodes can share one file.
+            else if (score == bestScore && (candidate.Path != best!.Path || candidate.OriginalLanguage != best.OriginalLanguage))
             {
                 tied = true;
             }
