@@ -122,14 +122,20 @@
     <div class="mb-3">
         <label class="form-label mb-1">Default track</label>
         <select class="form-select form-select-sm" style="max-width: 320px;"
-                value="@Settings.DefaultStrategy"
-                @onchange="e => Settings.DefaultStrategy = Enum.Parse<DefaultTrackStrategy>(e.Value?.ToString() ?? nameof(DefaultTrackStrategy.DontChange))">
+                value="@(DefaultsToForcedOnly ? ForcedOnlyDefault : Settings.DefaultStrategy.ToString())"
+                @onchange="e => SetDefaultStrategy(e.Value?.ToString())">
             <option value="@nameof(DefaultTrackStrategy.DontChange)">Don't change (preserve original)</option>
             <option value="@nameof(DefaultTrackStrategy.SpecCompliant)">Spec compliant</option>
             <option value="@nameof(DefaultTrackStrategy.ForceFirstLanguage)"
                     disabled="@(!HasLanguagePriority)">
                 Always prefer first language@(!HasLanguagePriority ? " (set up allowed languages first)" : "")
             </option>
+            @if (!IsAudio)
+            {
+                <option value="@ForcedOnlyDefault" disabled="@(!HasLanguagePriority)">
+                    Only forced subtitles@(!HasLanguagePriority ? " (set up allowed languages first)" : "")
+                </option>
+            }
         </select>
         <small class="form-text text-muted d-block">
             @switch (Settings.DefaultStrategy)
@@ -138,6 +144,10 @@
                     <text>
                         Commentary, accessibility, and dub tracks are marked as non-default. Your player picks from the
                         rest.</text>
+                    break;
+                case DefaultTrackStrategy.ForceFirstLanguage when DefaultsToForcedOnly:
+                    <text>The forced subtitle of the best matching language is marked as default. A file without one gets
+                        no default subtitle, except MP4, which always has one.</text>
                     break;
                 case DefaultTrackStrategy.ForceFirstLanguage:
                     <text>Finds the best matching language based on your priority list and marks it as default. For
@@ -300,6 +310,19 @@
     private string TrackTypeLabel => TrackType == MediaTrackType.Audio ? "Audio" : "Subtitle";
     private bool IsAudio => TrackType == MediaTrackType.Audio;
     private bool HasLanguagePriority => Settings.AllowedLanguages.Count > 0;
+
+    private const string ForcedOnlyDefault = "ForcedOnly";
+
+    private bool DefaultsToForcedOnly => !IsAudio && Settings.DefaultToForcedOnly
+                                         && Settings.DefaultStrategy == DefaultTrackStrategy.ForceFirstLanguage;
+
+    private void SetDefaultStrategy(string? value)
+    {
+        Settings.DefaultToForcedOnly = value == ForcedOnlyDefault;
+        Settings.DefaultStrategy = Settings.DefaultToForcedOnly
+            ? DefaultTrackStrategy.ForceFirstLanguage
+            : Enum.Parse<DefaultTrackStrategy>(value ?? nameof(DefaultTrackStrategy.DontChange));
+    }
     private string DefaultTemplate => IsAudio ? "{language} {channels} {dub}" : "{language} {dub}";
 
     private string PreviewLanguage =>

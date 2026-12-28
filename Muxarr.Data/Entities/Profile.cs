@@ -146,6 +146,9 @@ public class TrackSettings
     public bool DeleteMovedSubtitleFiles { get; set; }
     public bool KeepRegionInSubtitleFileNames { get; set; }
 
+    // Only with ForceFirstLanguage. Separate, so an older version still reads the profile.
+    public bool DefaultToForcedOnly { get; set; }
+
     /// <summary>
     /// Finds the first flag-specific override that applies to the track.
     /// Flags are checked in enum order (SDH > Forced > Commentary > AD).

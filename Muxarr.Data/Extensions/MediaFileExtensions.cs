@@ -1816,9 +1816,10 @@ public static class MediaFileExtensions
             // If no eligible tracks remain, preserve original flags (don't remove all defaults).
             TrackSnapshot? bestTrack = null;
             var bestPriority = int.MaxValue;
+            var forcedOnly = settings.DefaultToForcedOnly && trackType == MediaTrackType.Subtitles;
             foreach (var track in tracksOfType)
             {
-                if (IsSupplementary(track))
+                if (forcedOnly ? !IsPlainForced(track) : IsSupplementary(track))
                 {
                     continue;
                 }
@@ -1831,7 +1832,8 @@ public static class MediaFileExtensions
                 }
             }
 
-            if (bestTrack != null)
+            // Forced only leaves the file without a default subtitle when it has no forced one.
+            if (bestTrack != null || forcedOnly)
             {
                 foreach (var track in tracksOfType)
                 {
@@ -1857,6 +1859,11 @@ public static class MediaFileExtensions
     {
         return track.IsCommentary || IsImpaired(track) || track.IsDub
                || (track.Type == MediaTrackType.Subtitles && track.IsForced);
+    }
+
+    private static bool IsPlainForced(IMediaTrack track)
+    {
+        return track.IsForced && !track.IsCommentary && !IsImpaired(track) && !track.IsDub;
     }
 
     // The two "Remove SDH / Accessibility" covers: SDH captions and audio description.

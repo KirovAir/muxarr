@@ -282,6 +282,7 @@ public class PlanConvergenceProperties
             from template in Gen.Elements("{language} {channels}", "{language}", "{code}")
             from exclude in Bool()
             from coverage in Gen.Choose(0, 2)
+            from forcedDefault in Bool()
             select "{" +
                    $"\"Enabled\":{(enabled ? "true" : "false")}," +
                    $"\"AllowedLanguages\":[{string.Join(",", prefs)}]," +
@@ -290,6 +291,7 @@ public class PlanConvergenceProperties
                    $"\"AssumeUndeterminedIsOriginal\":{(assumeUnd ? "true" : "false")}," +
                    $"\"Coverage\":{(audio ? 0 : coverage)}," +
                    $"\"DefaultStrategy\":{def}," +
+                   $"\"DefaultToForcedOnly\":{(forcedDefault ? "true" : "false")}," +
                    $"\"ReorderStrategy\":{reorder}," +
                    $"\"StandardizeTrackNames\":{(standardize ? "true" : "false")}," +
                    $"\"TrackNameTemplate\":\"{template}\"," +

@@ -661,6 +661,26 @@ public class TrackPriorityTests
     }
 
     [TestMethod]
+    [DataRow(true, new[] { false, false, true })]
+    [DataRow(false, new[] { false, false, false })]
+    public void DefaultFlag_ForcedOnly_NeverTurnsOnAFullSubtitle(bool hasForced, bool[] expected)
+    {
+        var profile = MakeProfile(subtitle: new TrackSettings
+        {
+            DefaultStrategy = DefaultTrackStrategy.ForceFirstLanguage,
+            DefaultToForcedOnly = true,
+            AllowedLanguages = [IsoLanguage.Find("English"), IsoLanguage.Find("French")]
+        });
+        var full = Sub(3, "English");
+        full.IsDefault = true;
+        var file = MakeFile("English", Audio(1, "English"), Sub(2, "French"), full, Sub(4, "English", forced: hasForced));
+
+        var subs = file.BuildTargetFromProfile(profile).Tracks.Where(t => t.Type == MediaTrackType.Subtitles);
+
+        CollectionAssert.AreEqual(expected, subs.Select(t => t.IsDefault == true).ToArray());
+    }
+
+    [TestMethod]
     public void DefaultFlag_PriorityDisabled_PreservesOriginalDefault()
     {
         var profile = new Profile
