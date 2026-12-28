@@ -20,6 +20,8 @@ public static class TargetResolver
         if (family == ContainerFamily.Mp4)
         {
             target.Faststart ??= source.HasFaststart;
+            EnableFirstTrack(target, sourceByNumber, MediaTrackType.Audio);
+            EnableFirstTrack(target, sourceByNumber, MediaTrackType.Subtitles);
         }
         else
         {
@@ -77,6 +79,21 @@ public static class TargetResolver
             }
 
             track.IsDub = null;
+        }
+    }
+
+    // Clearing the last default does not stick, the mov muxer then marks the first track.
+    private static void EnableFirstTrack(ConversionPlan target, Dictionary<int, TrackSnapshot> sourceByNumber, MediaTrackType type)
+    {
+        var tracks = target.Tracks.Where(t => t.Type == type).ToList();
+        if (tracks.Any(WasDefault) && !tracks.Any(t => t.IsDefault ?? WasDefault(t)))
+        {
+            tracks[0].IsDefault = true;
+        }
+
+        bool WasDefault(TrackPlan track)
+        {
+            return sourceByNumber.GetValueOrDefault(track.Index)?.IsDefault == true;
         }
     }
 

@@ -648,6 +648,19 @@ public class TrackPriorityTests
     }
 
     [TestMethod]
+    public void DefaultFlag_Mp4WithOnlyAnSdhSubtitle_HasNothingToDo()
+    {
+        var profile = MakeProfile(subtitle: new TrackSettings { DefaultStrategy = DefaultTrackStrategy.SpecCompliant });
+        var sdh = Sub(2, "English");
+        sdh.IsHearingImpaired = true;
+        sdh.IsDefault = true;
+        var file = MakeFile("English", Audio(1, "English", isDefault: true), sdh);
+        file.Snapshot.ContainerType = "MP4/QuickTime";
+
+        Assert.IsFalse(file.CheckHasNonStandardMetadata(profile));
+    }
+
+    [TestMethod]
     public void DefaultFlag_PriorityDisabled_PreservesOriginalDefault()
     {
         var profile = new Profile
