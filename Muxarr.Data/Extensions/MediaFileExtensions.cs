@@ -1811,7 +1811,7 @@ public static class MediaFileExtensions
         if (settings.DefaultStrategy == DefaultTrackStrategy.ForceFirstLanguage && settings.AllowedLanguages.Count > 0)
         {
             // Find the first track of the highest-priority language. Works regardless of track order.
-            // Supplementary tracks (commentary/forced/HI/AD/dub) are skipped - they shouldn't win
+            // Supplementary tracks (commentary/forced subtitles/HI/AD/dub) are skipped - they shouldn't win
             // the default flag even when they happen to be the first track at the top priority.
             // If no eligible tracks remain, preserve original flags (don't remove all defaults).
             TrackSnapshot? bestTrack = null;
@@ -1855,7 +1855,8 @@ public static class MediaFileExtensions
     // that should be the actual default.
     private static bool IsSupplementary(IMediaTrack track)
     {
-        return track.IsCommentary || IsImpaired(track) || track.IsDub || track.IsForced;
+        return track.IsCommentary || IsImpaired(track) || track.IsDub
+               || (track.Type == MediaTrackType.Subtitles && track.IsForced);
     }
 
     // The two "Remove SDH / Accessibility" covers: SDH captions and audio description.
