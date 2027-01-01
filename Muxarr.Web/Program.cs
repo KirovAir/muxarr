@@ -1,3 +1,4 @@
+using System.Text;
 using Blazored.Modal;
 using Blazored.Toast;
 using Microsoft.AspNetCore.DataProtection;
@@ -53,6 +54,7 @@ await builder.RunWithLoggingAsync(async b =>
     b.Services.AddScoped<TooltipService>();
     b.Services.AddSingleton<LibrarySelectionStore>();
     b.Services.AddScoped<BrowserService>();
+    b.Services.AddScoped<DiagnosticsService>();
     b.Services.AddBlazoredModal();
     b.Services.AddBlazoredToast();
 
@@ -86,6 +88,13 @@ await builder.RunWithLoggingAsync(async b =>
 
     app.MapControllers();
     app.MapCachedHealthChecks();
+    // No extension in the address: SetupAuthMiddleware lets those through without a login.
+    app.MapGet("/logs/export", async (DiagnosticsService diagnostics, HttpContext http) =>
+    {
+        http.Response.Headers.CacheControl = "no-store";
+        var report = await diagnostics.BuildReportAsync(http.RequestAborted);
+        return Results.File(Encoding.UTF8.GetBytes(report), "text/plain; charset=utf-8", $"muxarr-{DateTime.UtcNow:yyyyMMdd-HHmm}.txt");
+    });
     app.MapRazorComponents<App>()
         .AddInteractiveServerRenderMode();
 
