@@ -27,19 +27,22 @@ public class ArrSyncService(
 
         if (DateTime.UtcNow - _lastSync > TimeSpan.FromMinutes(5))
         {
-            _lastSync = DateTime.UtcNow;
-            context.Configs.Set(_lastSync, "LastArrSync");
-            await context.SaveChangesAsync(token);
-
-            await SyncArrs(context, token);
+            // Only a sync that read something holds off the next one, or the first scan after setup has no languages.
+            if (await SyncArrs(context, token))
+            {
+                _lastSync = DateTime.UtcNow;
+                context.Configs.Set(_lastSync, "LastArrSync");
+                await context.SaveChangesAsync(token);
+            }
         }
     }
 
-    private async Task SyncArrs(AppDbContext context, CancellationToken token)
+    private async Task<bool> SyncArrs(AppDbContext context, CancellationToken token)
     {
         var integrations = await context.Integrations.ToListAsync(token);
         var mappings = context.Configs.GetOrDefault<PathMappingConfig>().Mappings;
 
+        var anyRead = false;
         foreach (var integration in integrations)
         {
             if (string.IsNullOrWhiteSpace(integration.Url) || string.IsNullOrWhiteSpace(integration.ApiKey))
@@ -51,7 +54,7 @@ public class ArrSyncService(
             {
                 if (integration.Type == IntegrationType.Radarr)
                 {
-                    var result = await arrApi.SyncMovies(integration);
+                    var (result, complete) = await arrApi.SyncMovies(integration);
                     if (result.Count > 0)
                     {
                         logger.LogInformation("Synced {Count} movie(s) from {Name}", result.Count, integration.Name);
@@ -65,11 +68,12 @@ public class ArrSyncService(
                         OriginalLanguage = x.OriginalLanguage?.Name ?? string.Empty,
                         Path = PathMapper.Resolve(x.MovieFile.Path, mappings),
                         Title = x.Title
-                    }), integration.Id, token);
+                    }), integration.Id, complete, token);
+                    anyRead |= complete || result.Count > 0;
                 }
                 else
                 {
-                    var result = await arrApi.SyncSeries(integration);
+                    var (result, complete) = await arrApi.SyncSeries(integration);
                     if (result.Count > 0)
                     {
                         logger.LogInformation("Synced {Count} series from {Name}", result.Count, integration.Name);
@@ -83,18 +87,22 @@ public class ArrSyncService(
                         OriginalLanguage = x.OriginalLanguage?.Name ?? string.Empty,
                         Path = PathMapper.Resolve(x.Path, mappings),
                         Title = x.Title
-                    }), integration.Id, token);
+                    }), integration.Id, complete, token);
+                    anyRead |= complete || result.Count > 0;
                 }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 logger.LogError(ex, "Failed to sync {Name}, skipping", integration.Name);
+                context.ChangeTracker.Clear();
             }
         }
+
+        return anyRead;
     }
 
     private static async Task SyncMedia(AppDbContext context, IEnumerable<MediaInfo> newMedia, int externalServiceId,
-        CancellationToken token)
+        bool complete, CancellationToken token)
     {
         var currentMedia = await context.MediaInfos.Where(x => x.IntegrationId == externalServiceId).ToListAsync(token);
         var newMediaDict = newMedia.ToDictionary(m => m.ExternalId);
@@ -112,7 +120,7 @@ public class ArrSyncService(
 
                 newMediaDict.Remove(media.ExternalId);
             }
-            else
+            else if (complete)
             {
                 context.MediaInfos.Remove(media);
             }

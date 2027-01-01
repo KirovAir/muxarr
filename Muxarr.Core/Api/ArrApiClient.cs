@@ -34,14 +34,16 @@ public class ArrApiClient
         return result != null;
     }
 
-    public async Task<List<SeriesResponse>> SyncSeries(IApiCredentials config)
+    // Complete is false when a request failed, so what is missing says nothing about the library.
+    public async Task<(List<SeriesResponse> Items, bool Complete)> SyncSeries(IApiCredentials config)
     {
         var data = await Get<List<SeriesResponse>>(config, SeriesUrl);
         if (data == null)
         {
-            return [];
+            return ([], false);
         }
 
+        var complete = true;
         var epResult = new List<SeriesResponse>();
         foreach (var serie in data)
         {
@@ -49,6 +51,7 @@ public class ArrApiClient
             var episodes = await Get<List<EpisodeResponse>>(config, url);
             if (episodes == null)
             {
+                complete = false;
                 continue;
             }
 
@@ -84,13 +87,13 @@ public class ArrApiClient
             }
         }
 
-        return epResult;
+        return (epResult, complete);
     }
 
-    public async Task<List<MovieResponse>> SyncMovies(IApiCredentials config)
+    public async Task<(List<MovieResponse> Items, bool Complete)> SyncMovies(IApiCredentials config)
     {
         var data = await Get<List<MovieResponse>>(config, MovieUrl);
-        return data ?? [];
+        return (data ?? [], data != null);
     }
 
     public Task<List<SeriesResponse>?> GetSeries(IApiCredentials config)
