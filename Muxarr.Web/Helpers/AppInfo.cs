@@ -6,6 +6,10 @@ public static class AppInfo
 {
     public static string Version { get; } = GetVersion();
 
+    // With the commit, which tells dev images apart.
+    public static string FullVersion { get; } = Assembly.GetExecutingAssembly()
+        .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? Version;
+
     private static string GetVersion()
     {
         var version = Assembly.GetExecutingAssembly().GetName().Version;
