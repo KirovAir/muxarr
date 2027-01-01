@@ -53,6 +53,7 @@ public static class ConversionPlanExtensions
             Type = desired.Type,
             NameLocked = desired.NameLocked,
             SourcePath = desired.SourcePath,
+            SourceCharset = desired.SourceCharset,
 
             Name = DiffString(source?.Name, desired.Name),
             LanguageCode = DiffString(source?.LanguageCode, desired.LanguageCode),

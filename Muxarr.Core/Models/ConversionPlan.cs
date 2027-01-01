@@ -74,6 +74,9 @@ public class TrackPlan : IMediaTrack
     // Set when the track comes from a file beside the video instead of the container.
     public string? SourcePath { get; set; }
 
+    // The text encoding of that file when mkvmerge cannot tell by itself.
+    public string? SourceCharset { get; set; }
+
     // Explicit IMediaTrack impls — coerce nullable plan values to the non-null
     // observed-track shape. Plans carry no codec/channel/duration info.
     string IMediaTrack.LanguageCode => LanguageCode ?? string.Empty;

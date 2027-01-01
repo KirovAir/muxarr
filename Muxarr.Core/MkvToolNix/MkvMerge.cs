@@ -138,6 +138,11 @@ public static class MkvMerge
         foreach (var track in external)
         {
             command += TrackOptions([track], _ => 0);
+            if (track.SourceCharset != null)
+            {
+                command += $" --sub-charset 0:{track.SourceCharset}";
+            }
+
             command += $" \"{track.SourcePath}\"";
         }
 

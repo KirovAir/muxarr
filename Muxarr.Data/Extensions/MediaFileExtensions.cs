@@ -1630,6 +1630,7 @@ public static class MediaFileExtensions
                 if (sidecarByIndex.TryGetValue(t.Index, out var sidecar))
                 {
                     tt.SourcePath = sidecar.FullPath(file.Path);
+                    tt.SourceCharset = sidecar.Charset;
                     if (profile.SubtitleSettings.DeleteMovedSubtitleFiles)
                     {
                         deletions.Add(sidecar.ToDeletion(file.Path));
@@ -1698,6 +1699,7 @@ public static class MediaFileExtensions
                 if (sidecarByIndex.TryGetValue(t.Index, out var sidecar))
                 {
                     plan.SourcePath = sidecar.FullPath(file.Path);
+                    plan.SourceCharset = sidecar.Charset;
                     if (deleteMovedFiles)
                     {
                         deletions.Add(sidecar.ToDeletion(file.Path));

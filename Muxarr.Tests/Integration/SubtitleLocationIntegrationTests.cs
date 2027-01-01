@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Muxarr.Core.Language;
 using Muxarr.Core.Models;
+using Muxarr.Core.Utilities;
 using Muxarr.Data.Entities;
 using Muxarr.Data.Extensions;
 using Muxarr.Web.Services;
@@ -174,5 +175,78 @@ public class SubtitleLocationIntegrationTests : IntegrationTestBase
             await ctx.MediaConversions.Include(c => c.LogEntries).OrderByDescending(c => c.Id).FirstAsync())).LogText();
         Assert.IsFalse(log.Contains("changed since the plan"), log);
         Assert.AreEqual(1, log.Split("Removed test_complex.en.srt").Length - 1, log);
+    }
+
+    // #120: a Spanish file in Windows-1252 was found but never offered.
+    [TestMethod]
+    public async Task InsideFile_MuxesAnOlderEncoding_WithItsTextIntact()
+    {
+        var path = CopyFixture("test.mkv");
+        await WriteSpanish("test.es.srt");
+        var profile = await SeedProfile(SubtitleLocation.InsideFile, false, "English", "Spanish");
+
+        var after = await Convert(path, profile);
+
+        await AssertSpanishText(path, after);
+        Assert.IsFalse(after.NeedsWork, "the file is already inside, nothing to mux again");
+    }
+
+    [TestMethod]
+    public async Task CustomConversion_UsesTheEncodingTheFileHasNow()
+    {
+        var path = CopyFixture("test.mkv");
+        await WriteSpanish("test.es.srt");
+        var file = await Fixture.ScanAndPersist(path, await SeedProfile(SubtitleLocation.WhereTheyAre, false, "Spanish"));
+        var editor = file.Snapshot.Tracks.ToSnapshots().Append(file.Sidecars().Single().ToSnapshot()).ToList();
+        var conversion = await Fixture.SeedConversion(file, file.BuildTargetFromCustom(editor), true);
+
+        // Saved again as UTF-8 while it waits in the queue.
+        await File.WriteAllTextAsync(Path.Combine(TempDir, "test.es.srt"), Spanish);
+        await Fixture.Converter.RunAsync(CancellationToken.None);
+
+        await Fixture.AssertStateAsync(conversion.Id, ConversionState.Completed);
+        await AssertSpanishText(path, await Fixture.ScanAndPersist(path, file.Profile ?? await Fixture.SeedProfile("after")));
+    }
+
+    [TestMethod]
+    public async Task AFileRefusedByAnOlderVersion_IsReadAgain()
+    {
+        var path = CopyFixture("test.mkv");
+        await WriteSpanish("test.es.srt");
+        var profile = await SeedProfile(SubtitleLocation.InsideFile, false, "English", "Spanish");
+        await Fixture.ScanAndPersist(path, profile);
+        await Fixture.WithDbContext(async ctx =>
+        {
+            var row = await ctx.MediaFiles.SingleAsync();
+            var old = JsonHelper.Deserialize<List<SubtitleFile>>(JsonHelper.Serialize(row.SubtitleFiles))!;
+            (old[0].Problem, old[0].Charset) = ("not UTF-8", null);
+            row.SubtitleFiles = old;
+            return await ctx.SaveChangesAsync();
+        });
+
+        await Fixture.Scanner.ScanFile(path, false, profile);
+
+        var stored = await Fixture.WithDbContext(ctx => ctx.MediaFiles.SingleAsync());
+        Assert.IsTrue(stored.SubtitleFiles.Single().CanMuxIn);
+        Assert.AreEqual("CP1252", stored.SubtitleFiles.Single().Charset);
+        Assert.IsTrue(stored.HasMisplacedSubtitles);
+    }
+
+    private const string Spanish = "1\n00:00:01,000 --> 00:00:02,000\n¿Qué pasó, señor?\n\n2\n00:00:03,000 --> 00:00:04,000\n¡Mañana será otro día!\n";
+
+    private Task WriteSpanish(string name)
+    {
+        return File.WriteAllBytesAsync(Path.Combine(TempDir, name), System.Text.Encoding.Latin1.GetBytes(Spanish));
+    }
+
+    private async Task AssertSpanishText(string path, MediaFile after)
+    {
+        var track = after.Snapshot.Tracks.Single(t => t.Type == MediaTrackType.Subtitles && t.LanguageName == "Spanish");
+        var written = Path.Combine(TempDir, "check.srt");
+        var result = await ProcessExecutor.ExecuteProcessAsync("ffmpeg", $"-nostdin -loglevel error -y -i \"{path}\" -map 0:{track.Index} \"{written}\"");
+        Assert.IsTrue(result.Success, result.Error);
+        var text = await File.ReadAllTextAsync(written);
+        StringAssert.Contains(text, "¿Qué pasó, señor?");
+        StringAssert.Contains(text, "¡Mañana será otro día!");
     }
 }

@@ -490,10 +490,19 @@ public class MediaConverterService(
             // und-resolution, name standardization). Only rejects targets
             // whose tracks no longer exist, or changed type, on the rescanned source.
             var availableTracks = conversion.MediaFile.Snapshot.Tracks.ToDictionary(t => t.Index, t => t.Type);
+            SubtitleFile? FileBeside(TrackPlan track) => conversion.MediaFile.SubtitleFiles
+                .FirstOrDefault(f => f.FullPath(conversion.MediaFile.Path) == track.SourcePath);
+
+            // A subtitle file can be replaced while it waits, possibly in another encoding.
+            foreach (var track in conversion.ConversionPlan.Tracks.Where(t => t.SourcePath != null))
+            {
+                track.SourceCharset = FileBeside(track)?.Charset;
+            }
+
             var missingTracks = conversion.ConversionPlan.Tracks
                 .Where(t => t.SourcePath == null
                     ? !availableTracks.TryGetValue(t.Index, out var type) || type != t.Type
-                    : !File.Exists(t.SourcePath))
+                    : !File.Exists(t.SourcePath) || FileBeside(t) is not { CanMuxIn: true })
                 .Select(t => t.Index)
                 .Concat(conversion.ConversionPlan.ExtractedSubtitles.Where(e => !availableTracks.ContainsKey(e.Index)).Select(e => e.Index))
                 .ToList();
@@ -861,6 +870,11 @@ public class MediaConverterService(
     {
         var mediaFile = conversion.MediaFile!;
         conversion.Log($"Starting mux for {mediaFile.GetName()}..", logger);
+        foreach (var track in delta.Tracks.Where(t => t.SourceCharset != null))
+        {
+            conversion.Log($"Reading {Path.GetFileName(track.SourcePath)} as {track.SourceCharset}, it is not UTF-8.", logger);
+        }
+
         await context.SaveChangesAsync(token);
 
         var reportProgress = BuildProgressReporter(conversion);

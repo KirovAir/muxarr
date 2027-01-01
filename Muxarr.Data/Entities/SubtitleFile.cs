@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.Json.Serialization;
 using Muxarr.Core.Extensions;
 using Muxarr.Core.Language;
@@ -14,7 +13,13 @@ public class SubtitleFile : IMediaTrack
     // Above any container track index.
     public const int FirstIndex = 1000;
 
+    // Read again every scan: permissions can change without the size or time changing.
     private const string Unreadable = "unreadable";
+
+    public const string UnknownEncoding = "unknown text encoding";
+
+    // The verdict up to v0.9.24, before other encodings were recognized. Those files are read again.
+    private const string OldEncodingProblem = "not UTF-8";
 
     public string Suffix { get; set; } = string.Empty;
     public string DiskName { get; set; } = string.Empty;
@@ -27,9 +32,12 @@ public class SubtitleFile : IMediaTrack
     public long Size { get; set; }
     public DateTime LastWriteTime { get; set; }
 
-    // Why the file cannot go into a video, read once per file version: not UTF-8, or no cues.
+    // Why the file cannot go into a video, read once per file version: unknown text encoding, or no cues.
     public bool Inspected { get; set; }
     public string? Problem { get; set; }
+
+    // What mkvmerge has to be told about the text, null when it can tell by itself.
+    public string? Charset { get; set; }
 
     [JsonIgnore]
     public int Index { get; set; }
@@ -63,7 +71,10 @@ public class SubtitleFile : IMediaTrack
 
     // Image files cannot go in; ffprobe reports a muxed WebVTT as unknown, which would mux it in again every time.
     [JsonIgnore]
-    public bool CanMuxIn => (Codec is nameof(SubtitleCodec.Srt) or nameof(SubtitleCodec.Ass)) && Problem == null;
+    public bool IsMuxableFormat => Codec is nameof(SubtitleCodec.Srt) or nameof(SubtitleCodec.Ass);
+
+    [JsonIgnore]
+    public bool CanMuxIn => IsMuxableFormat && Problem == null;
 
     // Two files with the same one are copies; "pt" and "pt-BR" are not.
     [JsonIgnore]
@@ -114,10 +125,11 @@ public class SubtitleFile : IMediaTrack
         {
             var file = files[i];
             file.Index = FirstIndex + i;
-            var previous = known?.FirstOrDefault(k => k.Inspected && k.Suffix == file.Suffix && k.Size == file.Size && k.LastWriteTime == file.LastWriteTime);
-            file.Problem = previous != null ? previous.Problem : Inspect(file.FullPath(mediaPath), file.Codec);
-            // Permissions can change without the size or time changing.
-            file.Inspected = file.Problem != Unreadable;
+            var previous = known?.FirstOrDefault(k => k.Inspected && k.Problem is not (OldEncodingProblem or Unreadable) && k.Suffix == file.Suffix && k.Size == file.Size && k.LastWriteTime == file.LastWriteTime);
+            (file.Problem, file.Charset) = previous != null
+                ? (previous.Problem, previous.Charset)
+                : Inspect(file.FullPath(mediaPath), file.Codec, IsoLanguage.Find(file.LanguageName));
+            file.Inspected = true;
         }
 
         return files;
@@ -177,11 +189,11 @@ public class SubtitleFile : IMediaTrack
         return log;
     }
 
-    private static string? Inspect(string path, string codec)
+    private static (string? Problem, string? Charset) Inspect(string path, string codec, IsoLanguage language)
     {
         if (codec == nameof(SubtitleCodec.Pgs))
         {
-            return null;
+            return (null, null);
         }
 
         byte[] bytes;
@@ -191,20 +203,18 @@ public class SubtitleFile : IMediaTrack
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            return Unreadable;
+            return (Unreadable, null);
         }
 
-        string text;
-        try
+        var (text, charset) = SubtitleEncoding.Read(bytes, language);
+        if (text == null)
         {
-            text = new UTF8Encoding(false, true).GetString(bytes);
-        }
-        catch (DecoderFallbackException)
-        {
-            return "not UTF-8";
+            return (UnknownEncoding, null);
         }
 
-        return SubtitleExtractor.HasCues(text, codec == nameof(SubtitleCodec.Ass) ? "ass" : "srt") ? null : "no cues";
+        return SubtitleExtractor.HasCues(text, codec == nameof(SubtitleCodec.Ass) ? "ass" : "srt")
+            ? (null, charset)
+            : ("no cues", null);
     }
 
     public bool Matches(IMediaTrack track)

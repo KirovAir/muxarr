@@ -65,6 +65,10 @@
             <td>
                 <span class="badge bg-success-subtle text-success-emphasis me-1">file</span>
                 <span class="text-muted small">@sidecar.FileName(MediaPath ?? "")</span>
+                @if (sidecar is { IsMuxableFormat: true, Problem: not null } && CanMerge)
+                {
+                    <small class="text-muted d-block">Cannot be merged into the video: @sidecar.Problem.@(sidecar.Problem == SubtitleFile.UnknownEncoding ? " Save it as UTF-8 to merge it." : "")</small>
+                }
                 @if (Plan?.SubtitleDeletions.Any(d => d.Suffix == sidecar.Suffix) == true)
                 {
                     <span class="badge bg-danger-subtle text-danger-emphasis ms-1">removed</span>
@@ -95,6 +99,8 @@
     private List<IMediaTrack> RemovedTracks { get; set; } = [];
     private List<(IMediaTrack Track, string FileName)> ExtractedTracks { get; set; } = [];
     private List<SubtitleFile> StayingSidecars { get; set; } = [];
+
+    private bool CanMerge => Current?.ContainerType.ToContainerFamily() == ContainerFamily.Matroska;
 
     protected override void OnParametersSet()
     {
