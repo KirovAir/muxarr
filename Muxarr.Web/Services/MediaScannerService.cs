@@ -515,7 +515,8 @@ public class MediaScannerService(
     {
         return a.Count == b.Count && a.Zip(b).All(p =>
             p.First.Suffix == p.Second.Suffix && p.First.Size == p.Second.Size
-            && p.First.LastWriteTime == p.Second.LastWriteTime && p.First.LanguageName == p.Second.LanguageName);
+            && p.First.LastWriteTime == p.Second.LastWriteTime && p.First.LanguageName == p.Second.LanguageName
+            && p.First.Problem == p.Second.Problem);
     }
 
     private async Task PurgeDeleted(CancellationToken token)

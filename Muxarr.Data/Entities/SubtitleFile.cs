@@ -14,6 +14,8 @@ public class SubtitleFile : IMediaTrack
     // Above any container track index.
     public const int FirstIndex = 1000;
 
+    private const string Unreadable = "unreadable";
+
     public string Suffix { get; set; } = string.Empty;
     public string DiskName { get; set; } = string.Empty;
     public string LanguageCode { get; set; } = string.Empty;
@@ -114,7 +116,8 @@ public class SubtitleFile : IMediaTrack
             file.Index = FirstIndex + i;
             var previous = known?.FirstOrDefault(k => k.Inspected && k.Suffix == file.Suffix && k.Size == file.Size && k.LastWriteTime == file.LastWriteTime);
             file.Problem = previous != null ? previous.Problem : Inspect(file.FullPath(mediaPath), file.Codec);
-            file.Inspected = true;
+            // Permissions can change without the size or time changing.
+            file.Inspected = file.Problem != Unreadable;
         }
 
         return files;
@@ -186,9 +189,9 @@ public class SubtitleFile : IMediaTrack
         {
             bytes = File.ReadAllBytes(path);
         }
-        catch (IOException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            return "unreadable";
+            return Unreadable;
         }
 
         string text;

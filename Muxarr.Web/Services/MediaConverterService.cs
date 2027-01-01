@@ -181,6 +181,10 @@ public class MediaConverterService(
         {
             await HandleConversion(conversion, context, scope, _currentConversionCts.Token);
         }
+        catch (Exception e) when (!stoppingToken.IsCancellationRequested)
+        {
+            await SettleAfterError(conversion, e, _currentConversionCts.IsCancellationRequested);
+        }
         finally
         {
             _activeConversion = null;
@@ -193,6 +197,43 @@ public class MediaConverterService(
         {
             _ = RunAsync(stoppingToken);
         }
+    }
+
+    // For an error outside the remux, which would leave the row in the queue and stop it there.
+    // A context of its own: the one that ran the conversion may hold the change that failed.
+    private async Task SettleAfterError(MediaConversion conversion, Exception error, bool cancelled)
+    {
+        logger.Log(cancelled ? LogLevel.Information : LogLevel.Error, error, "Stopped while handling conversion {Id}", conversion.Id);
+
+        using var scope = ServiceScopeFactory.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var stored = await context.MediaConversions.FirstOrDefaultAsync(x => x.Id == conversion.Id);
+        if (stored is not { State: ConversionState.New or ConversionState.Processing })
+        {
+            return;
+        }
+
+        if (cancelled)
+        {
+            conversion.Log("Conversion was cancelled.", logger);
+            conversion.State = ConversionState.Cancelled;
+        }
+        else
+        {
+            conversion.LogError($"Something bad happened while processing {conversion.Name}. Error: {error.Message}");
+        }
+
+        // Lines the other context never saved.
+        foreach (var line in conversion.GetLogSnapshot().Where(l => l.Id == 0))
+        {
+            stored.LogEntries.Add(new ConversionLogEntry { Timestamp = line.Timestamp, Message = line.Message, IsError = line.IsError });
+        }
+
+        conversion.StartedDate ??= DateTime.UtcNow;
+        stored.StartedDate = conversion.StartedDate;
+        stored.State = conversion.State;
+        await context.SaveChangesAsync();
+        ConverterStateChanged?.Invoke(new ConverterProgressEvent(conversion));
     }
 
     public async Task<bool> AddMediaToQueue(MediaFile media, Profile? profileOverride = null)
